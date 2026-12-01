@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+**/generated
+pnpm-lock.yaml
+# Markdown and Spec Kit material are hand-edited prose, not formatted code.
+**/*.md
+.specify
+.claude
+specs
+tooling/arch/fixtures

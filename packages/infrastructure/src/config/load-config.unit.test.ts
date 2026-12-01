@@ -1,0 +1,148 @@
+// T025 — written before the implementation (T026). Expected to fail until T026 lands.
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "./load-config.js";
+import { apiSchema, workerSchema } from "./schema.js";
+
+const SENTINEL = "S3CRET-SENTINEL";
+
+const validBase = {
+  DATABASE_URL: "postgresql://app:app@localhost:5432/app",
+  REDIS_URL: "redis://localhost:6379",
+};
+
+function issuesOf(fn: () => unknown): { variable: string; reason: string }[] {
+  try {
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConfigError);
+    return [...(error as ConfigError).issues];
+  }
+  throw new Error("expected loadConfig to throw ConfigError");
+}
+
+describe("loadConfig", () => {
+  it("applies documented defaults and coerces typed values", () => {
+    const config = loadConfig(apiSchema, validBase);
+
+    expect(config).toMatchObject({
+      nodeEnv: "development",
+      logLevel: "info",
+      logPretty: false,
+      databaseUrl: validBase.DATABASE_URL,
+      schedulerEngine: "bullmq",
+      redisUrl: validBase.REDIS_URL,
+      readinessCheckTimeoutMs: 2000,
+      shutdownGraceMs: 10000,
+      port: 3000,
+      httpBodyLimitKb: 1024,
+    });
+  });
+
+  it("coerces numbers and booleans from strings", () => {
+    const config = loadConfig(apiSchema, { ...validBase, PORT: "8080", LOG_PRETTY: "true" });
+
+    expect(config.port).toBe(8080);
+    expect(config.logPretty).toBe(true);
+  });
+
+  it("requires REDIS_URL when SCHEDULER_ENGINE=bullmq (the default)", () => {
+    expect(issuesOf(() => loadConfig(apiSchema, { DATABASE_URL: validBase.DATABASE_URL }))).toEqual([
+      { variable: "REDIS_URL", reason: "required when SCHEDULER_ENGINE=bullmq" },
+    ]);
+  });
+
+  it("does not require REDIS_URL when SCHEDULER_ENGINE=db", () => {
+    const config = loadConfig(apiSchema, { DATABASE_URL: validBase.DATABASE_URL, SCHEDULER_ENGINE: "db" });
+
+    expect(config.schedulerEngine).toBe("db");
+    expect(config.redisUrl).toBeUndefined();
+  });
+
+  it("reports every invalid variable at once, with the contract's reason texts", () => {
+    const issues = issuesOf(() =>
+      loadConfig(apiSchema, {
+        SCHEDULER_ENGINE: "kafka",
+        PORT: "abc",
+        LOG_LEVEL: "loud",
+        REDIS_URL: "http://example.test",
+      }),
+    );
+
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        { variable: "DATABASE_URL", reason: "required" },
+        { variable: "SCHEDULER_ENGINE", reason: "must be one of: bullmq, db" },
+        { variable: "PORT", reason: "must be an integer between 1 and 65535" },
+        { variable: "LOG_LEVEL", reason: "must be one of: fatal, error, warn, info, debug, trace, silent" },
+        { variable: "REDIS_URL", reason: "must be a redis:// or rediss:// URL" },
+      ]),
+    );
+    expect(issues).toHaveLength(5);
+  });
+
+  it("rejects a non-postgres DATABASE_URL and out-of-range integers", () => {
+    const issues = issuesOf(() =>
+      loadConfig(apiSchema, {
+        ...validBase,
+        DATABASE_URL: "mysql://x",
+        READINESS_CHECK_TIMEOUT_MS: "50",
+        HTTP_BODY_LIMIT_KB: "0",
+      }),
+    );
+
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        { variable: "DATABASE_URL", reason: "must be a postgres:// or postgresql:// URL" },
+        { variable: "READINESS_CHECK_TIMEOUT_MS", reason: "must be an integer between 100 and 30000" },
+        { variable: "HTTP_BODY_LIMIT_KB", reason: "must be an integer between 1 and 10240" },
+      ]),
+    );
+  });
+
+  it("never echoes a received value in any issue", () => {
+    const issues = issuesOf(() =>
+      loadConfig(apiSchema, {
+        DATABASE_URL: `mysql://user:${SENTINEL}@host/db`,
+        REDIS_URL: `http://${SENTINEL}`,
+        SCHEDULER_ENGINE: SENTINEL,
+        PORT: SENTINEL,
+        LOG_LEVEL: SENTINEL,
+        LOG_PRETTY: SENTINEL,
+        NODE_ENV: SENTINEL,
+      }),
+    );
+
+    expect(JSON.stringify(issues)).not.toContain(SENTINEL);
+  });
+
+  it("treats empty and blank strings as absent", () => {
+    expect(issuesOf(() => loadConfig(apiSchema, { ...validBase, DATABASE_URL: "   " }))).toEqual([
+      { variable: "DATABASE_URL", reason: "required" },
+    ]);
+    expect(loadConfig(apiSchema, { ...validBase, PORT: "" }).port).toBe(3000);
+  });
+
+  it("ignores variables no schema defines", () => {
+    expect(() => loadConfig(apiSchema, { ...validBase, PATH: "/usr/bin", HOME: "/root" })).not.toThrow();
+  });
+
+  it("returns a frozen object", () => {
+    expect(Object.isFrozen(loadConfig(apiSchema, validBase))).toBe(true);
+  });
+
+  it("gives the api PORT/HTTP_BODY_LIMIT_KB and the worker WORKER_HEARTBEAT_FILE", () => {
+    const api = loadConfig(apiSchema, validBase);
+    const worker = loadConfig(workerSchema, { ...validBase, WORKER_HEARTBEAT_FILE: "/tmp/hb" });
+
+    expect(api).toHaveProperty("port");
+    expect(api).not.toHaveProperty("heartbeatFile");
+    expect(worker).toMatchObject({ heartbeatFile: "/tmp/hb" });
+    expect(worker).not.toHaveProperty("port");
+  });
+
+  it("requires WORKER_HEARTBEAT_FILE to be absolute when set", () => {
+    expect(
+      issuesOf(() => loadConfig(workerSchema, { ...validBase, WORKER_HEARTBEAT_FILE: "relative/hb" })),
+    ).toEqual([{ variable: "WORKER_HEARTBEAT_FILE", reason: "must be an absolute path" }]);
+  });
+});
