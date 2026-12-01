@@ -1,0 +1,184 @@
+openapi: 3.1.0
+info:
+  title: Schedule Task Application API — foundation subset (001)
+  version: 0.1.0
+  description: |
+    The endpoints and cross-cutting HTTP conventions delivered by feature 001.
+    Later features extend this document. The running service serves the generated version at
+    /docs (UI) and /docs-json.
+
+    Conventions that apply to every response, including errors:
+      - Header `X-Correlation-Id` is always present. It echoes the request's header when that
+        header matches ^[A-Za-z0-9._-]{1,128}$; otherwise it is a newly generated UUID v7.
+      - Every error body is an ErrorEnvelope whose `error.correlationId` equals that header.
+      - Unknown routes (any path/method with no handler) answer 404 NOT_FOUND.
+      - Malformed JSON bodies answer 400 VALIDATION_ERROR.
+      - Bodies larger than HTTP_BODY_LIMIT_KB (default 1024 KB) answer 413 PAYLOAD_TOO_LARGE.
+      - Unexpected failures answer 500 INTERNAL_ERROR with a generic message.
+servers:
+  - url: http://localhost:3000
+paths:
+  /health:
+    get:
+      operationId: getLiveness
+      summary: Liveness — the process can serve HTTP. Never contacts a dependency.
+      tags: [system]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+      responses:
+        '200':
+          description: Process is alive.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LivenessResponse' }
+              example: { status: ok }
+  /ready:
+    get:
+      operationId: getReadiness
+      summary: Readiness — the database and the selected engine's backing store are reachable.
+      description: |
+        Checks run in parallel. Each one times out after READINESS_CHECK_TIMEOUT_MS
+        (default 2000 ms) and then counts as "down". Results are computed on every call and
+        never cached.
+      tags: [system]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+      responses:
+        '200':
+          description: All checks are ok.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadinessResponse' }
+              example:
+                status: ready
+                checks:
+                  database: ok
+                  engine: { name: bullmq, status: ok }
+        '503':
+          description: At least one check is down. `details` lists only the failing checks.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              examples:
+                databaseDown:
+                  value:
+                    error:
+                      code: SERVICE_UNAVAILABLE
+                      message: Service is not ready
+                      details:
+                        - { path: checks.database, message: down }
+                      correlationId: 0193a3f2-6c1e-7a4b-9f00-1c2d3e4f5a6b
+                engineDown:
+                  value:
+                    error:
+                      code: SERVICE_UNAVAILABLE
+                      message: Service is not ready
+                      details:
+                        - { path: checks.engine, message: 'down (engine: bullmq)' }
+                      correlationId: 0193a3f2-6c1e-7a4b-9f00-1c2d3e4f5a6c
+components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Optional caller-supplied id. Invalid values are replaced, not rejected.
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
+  headers:
+    CorrelationId:
+      description: Correlation id bound to this request.
+      schema: { type: string }
+    NoStore:
+      schema: { type: string, const: no-store }
+  schemas:
+    LivenessResponse:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+    ReadinessResponse:
+      type: object
+      required: [status, checks]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ready }
+        checks:
+          type: object
+          required: [database, engine]
+          additionalProperties: false
+          properties:
+            database: { $ref: '#/components/schemas/CheckStatus' }
+            engine:
+              type: object
+              required: [name, status]
+              additionalProperties: false
+              properties:
+                name: { type: string, enum: [bullmq, db] }
+                status: { $ref: '#/components/schemas/CheckStatus' }
+    CheckStatus:
+      type: string
+      enum: [ok, down]
+    ErrorCode:
+      type: string
+      description: Stable machine-readable code. Later features add values.
+      enum: [VALIDATION_ERROR, NOT_FOUND, PAYLOAD_TOO_LARGE, SERVICE_UNAVAILABLE, INTERNAL_ERROR]
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, correlationId]
+          additionalProperties: false
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            details:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [path, message]
+                additionalProperties: false
+                properties:
+                  path: { type: string }
+                  message: { type: string }
+            correlationId: { type: string }
+  responses:
+    NotFound:
+      description: No route matches the method and path.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error: { code: NOT_FOUND, message: 'Route GET /nope not found', correlationId: abc-123 }
+    BadRequest:
+      description: Malformed JSON or schema validation failure.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error: { code: VALIDATION_ERROR, message: Request body is not valid JSON, correlationId: abc-123 }
+    PayloadTooLarge:
+      description: Body larger than HTTP_BODY_LIMIT_KB.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    InternalError:
+      description: Unexpected failure; details are logged, never returned.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error: { code: INTERNAL_ERROR, message: An unexpected error occurred, correlationId: abc-123 }

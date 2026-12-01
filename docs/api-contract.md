@@ -153,7 +153,7 @@ Multipart, field `files` (1..`MAX_IMPORT_FILES`, each ≤ `MAX_UPLOAD_MB`, `.csv
 { "status": "ready", "checks": { "database": "ok", "engine": { "name": "bullmq", "status": "ok" } } }
 ```
 
-`/ready` returns `503` with the failing check marked `"down"`.
+`/ready` returns `503` with the standard error envelope (code `SERVICE_UNAVAILABLE`). `details` holds one entry per failing check: `{ "path": "checks.database", "message": "down" }`, or `{ "path": "checks.engine", "message": "down (engine: bullmq)" }` (decided in `specs/001-foundation`).
 
 ---
 
@@ -198,6 +198,7 @@ Result: `{ "output": { "customer": "Nguyen Van A", "invoice": { "total": 150000,
 | `UNSUPPORTED_TASK_TYPE` | 400 | unknown `type` |
 | `INVALID_CRON_EXPRESSION` | 400 | cron cannot be parsed |
 | `SCHEDULE_IN_PAST` | 400 | `scheduleAt` is not in the future |
+| `NOT_FOUND` | 404 | no route matches the method and path |
 | `SCHEDULE_NOT_FOUND` | 404 | unknown id |
 | `INVALID_STATE_TRANSITION` | 409 | cancel/pause/resume not allowed from current status |
 | `IDEMPOTENCY_KEY_CONFLICT` | 409 | same key, different payload |

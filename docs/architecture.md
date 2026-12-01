@@ -401,7 +401,12 @@ On `SIGTERM`: api stops accepting requests and drains. The worker calls `schedul
 | `FILES_BASE_DIR`, `UPLOADS_DIR` | `/data/files`, `/data/uploads` (shared volume api ↔ worker) |
 | `MAX_UPLOAD_MB`, `MAX_IMPORT_FILES` | `10`, `20` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | `mailpit`, `1025`, `scheduler@local.test` |
-| `CORS_ORIGIN`, `LOG_LEVEL` | `http://localhost:5173`, `info` |
+| `LOG_LEVEL` | `info` |
+
+Each variable is introduced by the feature that first reads it. The authoritative list per
+feature is in `specs/NNN-*/contracts/configuration.md`. `CORS_ORIGIN` is not used: the web app
+reaches the API same-origin, through the Vite dev proxy and through nginx in compose
+(`specs/001-foundation`, research R13).
 
 ### Health
 
