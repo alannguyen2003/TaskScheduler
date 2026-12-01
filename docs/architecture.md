@@ -1,0 +1,488 @@
+# Architecture — reference notes
+
+> **Reference material — not an implementation spec.** This is the proposed design, used as input for `/speckit.plan`. Where a feature's `plan.md` decides differently, the plan wins and this file should be updated.
+>
+> The 1-page architecture deliverable is condensed from §1–§4, §6 and §12.
+
+---
+
+## 1. Overview
+
+```mermaid
+flowchart LR
+  ext[External system] -- push --> api
+  web[Web dashboard<br/>Vite + React] -- REST --> api
+  api[apps/api<br/>NestJS HTTP] --> pg[(PostgreSQL<br/>source of truth)]
+  api -- scheduleRun --> eng{{SchedulerPort}}
+  eng -. bullmq .-> redis[(Redis)]
+  eng -. db .-> pg
+  worker[apps/worker<br/>engine consumer + executors] --> pg
+  eng -- due run --> worker
+  worker --> fs[/FILES_BASE_DIR, UPLOADS_DIR/]
+  worker --> smtp[SMTP / Mailpit]
+```
+
+- **api** accepts commands (create, push, cancel, pause, resume, upload) and queries (list, detail, runs).
+- **worker** consumes due runs from the active engine and executes them.
+- **PostgreSQL** holds all state. The engine only knows *when* to deliver *which* run attempt.
+- **Engine** is chosen globally with `SCHEDULER_ENGINE=bullmq|db`.
+
+### Tech stack
+
+| Area | Choice |
+|---|---|
+| Monorepo | pnpm workspaces, Node.js 22 LTS, TypeScript `strict` |
+| API / worker framework | NestJS (only in `apps/api`, `apps/worker`) |
+| Database | PostgreSQL + Prisma (only in `packages/infrastructure`) |
+| Engines | BullMQ on Redis **and** a self-built DB-polling engine, both behind `SchedulerPort` |
+| Validation / contracts | zod (`packages/contracts`) |
+| Logging | Pino + AsyncLocalStorage (correlation id) |
+| Email | Nodemailer; Mailpit in dev/test |
+| Cron | `cron-parser` behind the `CronCalculator` port |
+| Web | Vite + React + TypeScript, shadcn/ui + Tailwind, TanStack Query, TanStack Table, React Hook Form |
+| Tests | Vitest everywhere (`unplugin-swc` for Nest decorators), Supertest, Testcontainers |
+| Architecture lint | dependency-cruiser |
+| Runtime | Docker Compose: `postgres`, `redis`, `mailpit`, `api`, `worker`, `web` |
+
+### Repository layout
+
+```
+packages/
+  domain/           @sta/domain          entities, value objects, domain services, domain errors
+  application/      @sta/application     use cases, ports (interfaces + DI tokens), task executors
+  infrastructure/   @sta/infrastructure  Prisma repos, scheduler adapters, mailer, fs, logger, clock
+  contracts/        @sta/contracts       zod schemas + types for the HTTP API (shared with web)
+apps/
+  api/              NestJS HTTP: controllers, presenters, exception filter, health; composition root
+  worker/           NestJS application context: engine + executors; composition root
+  web/              Vite + React dashboard
+specs/              Spec Kit features (NNN-name/)
+docs/               reference notes
+```
+
+---
+
+## 2. Clean Architecture layers
+
+```mermaid
+flowchart TB
+  subgraph Outer["apps/api · apps/worker (composition roots, NestJS)"]
+    subgraph Infra["packages/infrastructure (Prisma, BullMQ, DB poller, Nodemailer, fs, Pino)"]
+      subgraph App["packages/application (use cases, ports, executors)"]
+        Dom["packages/domain (entities, value objects, policies)"]
+      end
+    end
+  end
+  Contracts["packages/contracts (zod HTTP schemas)"] -.-> Outer
+  Contracts -.-> Web["apps/web"]
+```
+
+Dependencies point inward only. `contracts` is a separate leaf shared by `apps/api` and `apps/web`, so HTTP shapes and the domain model can evolve independently. The rule is enforced by dependency-cruiser (`pnpm lint:arch`).
+
+### Allowed imports
+
+| Package | May import | Must never import |
+|---|---|---|
+| `domain` | nothing (pure TS) | any framework or library, `node:*`, `process.env`, `Date.now()` / `new Date()` |
+| `application` | `domain` | NestJS, Prisma, BullMQ, Redis, Nodemailer, `node:fs`, `contracts`, `process.env` |
+| `infrastructure` | `application`, `domain`, infrastructure libraries | `apps/*`, `contracts` |
+| `contracts` | zod | `domain`, `application`, `infrastructure` |
+| `apps/api`, `apps/worker` | everything (composition roots) | — |
+| `apps/web` | `contracts` | any backend package |
+
+Layer conventions:
+- Entities expose behaviour (`run.start(now)`, `schedule.pause()`), and an invalid transition throws a `DomainError`.
+- Use cases: one class each, a single `execute(input)` method, no framework decorators (wired via `useFactory`, §9).
+- Ports are TS interfaces plus `Symbol` DI tokens in `application`.
+- Prisma models never leave `infrastructure`; mappers convert them to domain entities.
+- Controllers only parse (contracts schema) → map → call the use case → present. Only `apps/api` maps `DomainError` to HTTP.
+
+### Where does this code go?
+
+| Adding… | Put it in |
+|---|---|
+| a business rule, invariant, state transition, retry/backoff math | `domain` |
+| a new operation the system offers | `application` use case |
+| access to something external | port in `application` + adapter in `infrastructure` |
+| an HTTP endpoint | controller in `apps/api` + schemas in `contracts` |
+| a request/response shape | `contracts` |
+| a new task type | payload VO (`domain`) + executor (`application`) + schema (`contracts`) + adapter if it needs a new external resource |
+| a screen or UI behaviour | `apps/web/src/features/<feature>` |
+
+### Mapping to the brief's layering (NFR01)
+
+| Brief's term | This design |
+|---|---|
+| route / controller | `apps/api` controllers + presenters (presentation) |
+| service | `application` use cases (+ `domain` for business rules) |
+| repository | repository **port** in `application` + Prisma **adapter** in `infrastructure` |
+
+---
+
+## 3. Domain model (`packages/domain`)
+
+### Entities and value objects
+
+| Name | Kind | Notes |
+|---|---|---|
+| `Schedule` | entity (aggregate root) | type, payload, timing (one-off or cron), timezone, status, retry/timeout overrides, idempotency key + payload hash, version |
+| `TaskRun` | entity | one execution of a schedule at a `scheduledAt`; status, attempt count, next attempt time, result, last error, version |
+| `RunAttempt` | entity | one try of a run: `dueAt`, `startedAt`, `finishedAt`, `lagMs`, outcome, error, correlation id |
+| `TaskType` | enum | `FILE_READ`, `FILE_IMPORT`, `FORM_FILL`, `EMAIL` |
+| `TaskPayload` | VO (union by type) | validated invariants per type (e.g. relative path, 1..20 files, ≥1 recipient) |
+| `Timing` | VO | `{ kind: 'once', at }` or `{ kind: 'cron', expr, timezone }` |
+| `IdempotencyKey` | VO | non-empty, bounded length, charset-restricted |
+| `RetryPolicy` | domain service | `maxAttempts`, `baseDelayMs`, `maxDelayMs`; `nextDelay(attempt)` = exponential backoff with jitter (randomness injected) |
+| `TaskError` | VO | `{ code, message, retryable }` — produced by executors, consumed by the failure flow |
+| `DomainError` | error hierarchy | `InvalidStateTransition`, `ScheduleNotFound`, `IdempotencyConflict`, `InvalidPayload`, … each with a stable `code` |
+
+Entities expose behaviour, not setters. Time is always passed in (`run.start(now)`).
+
+### Run state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending
+  pending --> running: start
+  pending --> cancelled: cancel / pause / overlap skip / misfire skip
+  running --> success: succeed
+  running --> retrying: retryable failure, attempts left
+  running --> failed: permanent failure or attempts exhausted
+  retrying --> running: start (next attempt)
+  retrying --> cancelled: cancel / pause
+  success --> [*]
+  failed --> [*]
+  cancelled --> [*]
+```
+
+### Schedule state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> active
+  active --> paused: pause
+  paused --> active: resume
+  active --> cancelled: cancel
+  paused --> cancelled: cancel
+  active --> completed: one-off run reached success/failed
+  cancelled --> [*]
+  completed --> [*]
+```
+
+Any other transition throws `InvalidStateTransition` (→ HTTP 409).
+
+---
+
+## 4. Application layer (`packages/application`)
+
+### Use cases
+
+| Use case | Called by | Purpose |
+|---|---|---|
+| `CreateSchedule` | api | create schedule + first run, hand it to the engine |
+| `PushSchedule` | api | same as create, idempotency key required, records `source` |
+| `ListSchedules` / `GetSchedule` / `ListRuns` | api | queries (filter, paginate, include attempts) |
+| `CancelSchedule` / `PauseSchedule` / `ResumeSchedule` | api | lifecycle commands |
+| `UploadFiles` | api | store uploaded files, return file references |
+| `ExecuteRun` | worker (engine callback) | claim, run executor with timeout, record outcome |
+| `HandleRunFailure` | `ExecuteRun`, `RecoverStalledRuns` | retry with backoff or fail |
+| `MaterializeNextRun` | `ExecuteRun`, `ResumeSchedule`, `ResyncScheduler` | create the next cron run |
+| `RecoverStalledRuns` | worker (periodic) | treat runs stuck in `running` as failed attempts |
+| `ResyncScheduler` | worker (startup + periodic) | re-submit pending/retrying runs to the engine; apply misfire policy |
+
+### Ports
+
+| Port | Adapter(s) in `infrastructure` |
+|---|---|
+| `ScheduleRepository`, `TaskRunRepository`, `RunAttemptRepository` | Prisma; in-memory (tests) |
+| `UploadedFileRepository`, `ImportedRecordRepository` | Prisma; in-memory (tests) |
+| `UnitOfWork` | Prisma interactive transaction; in-memory |
+| `SchedulerPort` | `BullMqScheduler`, `DbPollingScheduler` |
+| `TaskExecutorRegistry` | built in the composition root from the four executors |
+| `CronCalculator` | `cron-parser` |
+| `Clock` | system clock; `FakeClock` (tests) |
+| `IdGenerator` | UUID v7 |
+| `Random` | `Math.random`; seeded (tests) — used for jitter |
+| `FileStorage` | sandboxed local fs (`FILES_BASE_DIR`, `UPLOADS_DIR`) |
+| `FileParser` | CSV (`csv-parse`) + JSON |
+| `TemplateRenderer` | placeholder renderer for `FORM_FILL` |
+| `Mailer` | Nodemailer (SMTP / Mailpit) |
+| `Logger`, `RequestContext` | Pino + AsyncLocalStorage |
+
+### Task executors
+
+```ts
+interface TaskExecutor<P> {
+  readonly type: TaskType;
+  execute(payload: P, ctx: { signal: AbortSignal; runId: string; attempt: number }): Promise<TaskResult>;
+}
+```
+
+Executors live in `application` and use ports only. They throw/return `TaskError` with `retryable` set: e.g. SMTP connection error → retryable; file not found, parse error, missing template field → permanent.
+
+| Executor | Ports | Result |
+|---|---|---|
+| `FileReadExecutor` | `FileStorage` | `{ path, sizeBytes, mimeType, lineCount, sha256, preview }` |
+| `FileImportExecutor` | `FileStorage`, `FileParser`, `ImportedRecordRepository` | `{ total, succeeded, failed, rowsImported, files: [{ ref, status, rows?, error? }] }` |
+| `FormFillExecutor` | `TemplateRenderer` | `{ output }` — or permanent error listing missing/invalid fields |
+| `EmailExecutor` | `Mailer` | `{ messageId, accepted, rejected }` |
+
+---
+
+## 5. Data model (PostgreSQL, Prisma)
+
+| Table | Key columns | Constraints / notes |
+|---|---|---|
+| `schedules` | `id`, `type`, `payload jsonb`, `schedule_at`, `cron_expr`, `timezone`, `status`, `idempotency_key`, `payload_hash`, `source`, `max_attempts`, `timeout_ms`, `origin_correlation_id`, `version`, timestamps | `UNIQUE(idempotency_key)`; CHECK exactly one of `schedule_at` / `cron_expr` |
+| `task_runs` | `id`, `schedule_id`, `scheduled_at`, `status`, `attempt_count`, `next_attempt_at`, `result jsonb`, `last_error jsonb`, `cancel_reason`, `version`, timestamps | `UNIQUE(schedule_id, scheduled_at)`; index `(status, next_attempt_at)` |
+| `run_attempts` | `id`, `run_id`, `attempt_no`, `correlation_id`, `due_at`, `started_at`, `finished_at`, `lag_ms`, `outcome`, `error_code`, `error_message` | `UNIQUE(run_id, attempt_no)` |
+| `uploaded_files` | `id`, `original_name`, `stored_path`, `size_bytes`, `mime_type`, `sha256`, `created_at` | |
+| `imported_records` | `id`, `run_id`, `source_file`, `row_number`, `data jsonb` | index `run_id` |
+| `scheduler_jobs` | `id`, `run_id`, `attempt_no`, `due_at`, `locked_by`, `locked_until`, `created_at` | **DB engine only**; `UNIQUE(run_id, attempt_no)`; index `(due_at)` |
+
+Optimistic concurrency: `version` is incremented on every state change; updates use `WHERE id = $1 AND version = $2`.
+
+---
+
+## 6. Scheduling engines
+
+### Port
+
+```ts
+interface ScheduledDelivery { runId: string; attempt: number; dueAt: Date; correlationId: string }
+
+interface SchedulerPort {
+  // producer side — used by api and worker
+  scheduleRun(d: ScheduledDelivery): Promise<void>;   // idempotent per (runId, attempt)
+  unscheduleRun(runId: string): Promise<void>;        // best effort; ignores in-flight
+  // consumer side — used by worker only
+  start(onDue: (d: ScheduledDelivery) => Promise<void>): Promise<void>;
+  stop(): Promise<void>;                              // stop intake, await in-flight
+  health(): Promise<{ ok: boolean; detail?: string }>;
+}
+```
+
+The engine guarantees **at-least-once, on-time delivery**. Exactly-once *execution* comes from the domain guard (§7, step 2), so both engines can be simple.
+
+### BullMQ adapter
+
+- Queue `task-runs`. `scheduleRun` → `queue.add('run', delivery, { jobId: \`${runId}_${attempt}\`, delay: max(0, dueAt − now), attempts: 1, removeOnComplete: true, removeOnFail: 1000 })`.
+  - A fixed `jobId` makes re-scheduling the same attempt a no-op. Each attempt gets its own id because a completed job with the same id would block re-adding. Custom ids avoid `:`.
+- `unscheduleRun` → remove delayed/waiting jobs for the run.
+- Consumer: `new Worker('task-runs', job => onDue(job.data), { concurrency: WORKER_CONCURRENCY })`. Stalled jobs are re-delivered by BullMQ; the domain guard absorbs duplicates.
+- `stop` → `worker.close()`; `health` → Redis `PING`.
+- Retries and cron are **not** delegated to BullMQ (`attempts: 1`, no job schedulers): the domain owns them so both engines behave the same.
+
+### DB-polling adapter (self-built)
+
+- `scheduleRun` → `INSERT INTO scheduler_jobs … ON CONFLICT (run_id, attempt_no) DO NOTHING`.
+- `unscheduleRun` → delete unlocked rows for the run.
+- Consumer loop every `DB_POLL_INTERVAL_MS`, capped by free concurrency slots:
+
+```sql
+WITH due AS (
+  SELECT id FROM scheduler_jobs
+  WHERE due_at <= now() AND (locked_until IS NULL OR locked_until < now())
+  ORDER BY due_at
+  LIMIT $1
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE scheduler_jobs j
+SET locked_by = $2, locked_until = now() + ($3 || ' milliseconds')::interval
+FROM due WHERE j.id = due.id
+RETURNING j.*;
+```
+
+- After `onDue` resolves (success or handled failure) → delete the row. If the worker dies, the lease expires and the job is re-delivered.
+- `stop` → stop polling, await in-flight; `health` → `SELECT 1`.
+- Trade-off: precision is bounded by the poll interval (~1 s), and it adds load on Postgres. In return there are no extra moving parts, and it is fully explainable.
+
+### Switching engines
+
+`SCHEDULER_ENGINE` is read once at startup. Because PostgreSQL is the source of truth, `ResyncScheduler` on worker start re-submits every `pending`/`retrying` run to the newly active engine. Switching engines loses no work.
+
+### Engine contract suite (runs against both adapters)
+
+1. Delivers at or after `dueAt`, within tolerance (BullMQ ~100 ms, DB ~poll interval).
+2. Never delivers before `dueAt`.
+3. `scheduleRun` twice for the same `(runId, attempt)` → one delivery.
+4. `unscheduleRun` before due → no delivery.
+5. Two consumers → each delivery handled by exactly one consumer under normal operation.
+6. A consumer crash mid-delivery → re-delivery after lease/stall timeout.
+7. `stop()` waits for in-flight deliveries.
+8. Scheduled deliveries survive a process restart.
+
+---
+
+## 7. Key flows
+
+### Create / push
+
+1. Controller parses the body with the `contracts` schema (400 on failure) and maps it to use-case input.
+2. `PushSchedule`/`CreateSchedule`: if an idempotency key exists → same `payload_hash` returns the existing schedule; different hash → `IdempotencyConflict` (409).
+3. `UnitOfWork`: insert the schedule and its first run (`scheduledAt` = `scheduleAt` or the cron's next fire after now).
+4. After commit → `scheduler.scheduleRun({ runId, attempt: 1, dueAt })`. If this call fails, the run is still `pending` in the DB and `ResyncScheduler` will submit it later (eventual consistency, no lost tasks).
+5. Response `201` (create) / `202` (push); replays return `200` with header `Idempotent-Replayed: true`.
+
+### Execute
+
+1. Engine calls `onDue(delivery)` → `ExecuteRun`.
+2. **Pre-checks**: load the run; if the schedule is not `active` or the run is not `pending`/`retrying`, ack and skip.
+3. **Overlap policy**: if another run of the same schedule is `running` and `OVERLAP_POLICY=skip`, cancel this run (reason `OVERLAP_SKIPPED`), materialize the next cron run, and stop.
+4. **Guard**: compare-and-set the status to `running` (`version` check). Losing the race → skip quietly.
+5. Record the `RunAttempt` start with a new correlation id; `lagMs = startedAt − dueAt`. Cron schedule and first attempt → `MaterializeNextRun` now, so a long run doesn't delay the next fire.
+6. Look up the executor by type; run it with `AbortSignal.timeout(timeoutMs)`.
+7. Success → `run.succeed(result)`; attempt outcome `success`; a one-off schedule → `completed`.
+8. Error/timeout → `HandleRunFailure`.
+9. Every finish write is conditional on `status = running` and the attempt number. A late finisher (e.g. after stall recovery) is discarded and logged.
+
+### Failure and retry
+
+- `retryable && attemptCount < maxAttempts` → `run.markRetrying(nextAttemptAt = now + RetryPolicy.nextDelay(attempt))` → `scheduleRun({ attempt: attempt + 1, dueAt: nextAttemptAt })`.
+- Otherwise → `run.fail(error)`; a one-off schedule → `completed`.
+- Timeout → `TaskError { code: 'TASK_TIMEOUT', retryable: true }`.
+
+### Cancel / pause / resume
+
+- **Cancel** (`active`|`paused` → `cancelled`): cancel `pending`/`retrying` runs, `unscheduleRun`. A `running` run finishes normally.
+- **Pause** (`active` → `paused`): cancel `pending`/`retrying` runs (reason `PAUSED`), `unscheduleRun`.
+- **Resume** (`paused` → `active`): cron → `MaterializeNextRun` from now. One-off → a new run at `scheduleAt` if still in the future, otherwise apply the misfire policy.
+
+### Recovery, resync and misfire (worker, periodic)
+
+- `RecoverStalledRuns` every `RESYNC_INTERVAL_MS`: a run `running` longer than `timeout + STALL_GRACE_MS` → failed attempt `RUN_STALLED` (retryable) → failure flow.
+- `ResyncScheduler` on startup and every `RESYNC_INTERVAL_MS`: re-submit `pending`/`retrying` runs (idempotent). A run overdue by more than `MISFIRE_THRESHOLD_MS`:
+  - `fire_once` → deliver now.
+  - `skip` → cancel with reason `MISFIRE_SKIPPED` and materialize the next fire.
+  - Because only one future run per cron schedule exists at a time, a long outage collapses into a single catch-up run.
+
+### Graceful shutdown
+
+On `SIGTERM`: api stops accepting requests and drains. The worker calls `scheduler.stop()` (no new intake, awaits in-flight runs bounded by their timeouts), then closes the DB/Redis connections.
+
+---
+
+## 8. Cross-cutting concerns
+
+### Correlation id and logging (NFR02)
+
+- api middleware reads `X-Correlation-Id` or generates one, stores it in AsyncLocalStorage, and echoes it in the response header.
+- The id is saved on the schedule as `origin_correlation_id` and passed in every `ScheduledDelivery`.
+- Every run attempt gets its own `correlationId`. Worker logs carry both `correlationId` and `originCorrelationId`, so one push can be traced api → engine → worker.
+- Pino JSON logs, always with: `correlationId`, `scheduleId`, `runId`, `attempt`, `engine`, `event` (e.g. `run.started`, `run.retry_scheduled`, `email.sent`).
+
+### Errors (NFR03)
+
+- A global Nest exception filter maps `DomainError.code` to an HTTP status and the error envelope (`docs/api-contract.md`). Unknown errors → `500 INTERNAL_ERROR`, logged with stack, never leaked.
+- Worker: every delivery is wrapped; executor errors become `TaskError`; nothing propagates to crash the process. `unhandledRejection`/`uncaughtException` are logged, then the process exits gracefully.
+
+### Security
+
+- `FileStorage` resolves `path.resolve(base, input)` and rejects anything not under the base (traversal, absolute paths, symlinks out of base).
+- Upload limits: `MAX_UPLOAD_MB`, `MAX_IMPORT_FILES`, extension/MIME allow-list (`.csv`, `.json`, `.txt`).
+- Email: recipients validated, count capped; Mailpit in dev/test.
+- No secrets in the repo; `.env.example` documents every variable.
+
+### Configuration (validated with zod at startup; invalid config → fail fast)
+
+| Variable | Default |
+|---|---|
+| `PORT` | `3000` |
+| `DATABASE_URL`, `REDIS_URL` | — |
+| `SCHEDULER_ENGINE` | `bullmq` (`bullmq`\|`db`) |
+| `WORKER_CONCURRENCY` | `5` |
+| `DB_POLL_INTERVAL_MS`, `DB_LEASE_MS` | `1000`, `60000` |
+| `RETRY_MAX_ATTEMPTS`, `RETRY_BASE_DELAY_MS`, `RETRY_MAX_DELAY_MS` | `3`, `2000`, `60000` |
+| `TIMEOUT_FILE_READ_MS`, `TIMEOUT_FILE_IMPORT_MS`, `TIMEOUT_FORM_FILL_MS`, `TIMEOUT_EMAIL_MS` | `10000`, `60000`, `5000`, `15000` |
+| `STALL_GRACE_MS`, `RESYNC_INTERVAL_MS` | `30000`, `60000` |
+| `MISFIRE_POLICY`, `MISFIRE_THRESHOLD_MS` | `fire_once`, `60000` |
+| `OVERLAP_POLICY` | `skip` |
+| `DEFAULT_TIMEZONE` | `Asia/Ho_Chi_Minh` |
+| `FILES_BASE_DIR`, `UPLOADS_DIR` | `/data/files`, `/data/uploads` (shared volume api ↔ worker) |
+| `MAX_UPLOAD_MB`, `MAX_IMPORT_FILES` | `10`, `20` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | `mailpit`, `1025`, `scheduler@local.test` |
+| `CORS_ORIGIN`, `LOG_LEVEL` | `http://localhost:5173`, `info` |
+
+### Health
+
+- `GET /health` → process alive (no dependency checks).
+- `GET /ready` → DB reachable **and** `scheduler.health()` for the active engine. `503` otherwise.
+
+---
+
+## 9. Composition root (NestJS DI)
+
+Use cases are plain classes; Nest wires them by token in the composition root:
+
+```ts
+// apps/api/src/composition/scheduling.module.ts (sketch)
+{
+  provide: SCHEDULER_PORT,
+  inject: [AppConfig, PrismaService, REDIS],
+  useFactory: (cfg, prisma, redis) =>
+    cfg.schedulerEngine === 'bullmq'
+      ? new BullMqScheduler(redis, cfg)
+      : new DbPollingScheduler(prisma, cfg),
+},
+{
+  provide: CreateSchedule,
+  inject: [SCHEDULE_REPOSITORY, UNIT_OF_WORK, SCHEDULER_PORT, CRON_CALCULATOR, CLOCK, ID_GENERATOR],
+  useFactory: (...deps) => new CreateSchedule(...deps),
+},
+```
+
+`apps/worker` uses `NestFactory.createApplicationContext` (no HTTP), registers the same infrastructure, the executor registry, `ExecuteRun`, and the periodic jobs, then calls `scheduler.start(d => executeRun.execute(d))`.
+
+---
+
+## 10. Frontend (`apps/web`)
+
+Feature-based; HTTP isolated in `services/`; server state via TanStack Query; UI via shadcn/ui.
+
+```
+src/
+  app/          providers, router, layout
+  features/     schedules-list/, schedule-detail/, create-schedule/, push-simulator/
+                each: components/, hooks/, pages/
+  services/     http-client.ts + one module per resource (schedules.service.ts, files.service.ts)
+  shared/       ui/ (shadcn components), lib/, utils/
+```
+
+- Cross-feature code moves to `shared/` only when it is actually shared.
+- The single http client sets the base URL and `X-Correlation-Id`, and normalises errors to `ApiError`. Components and pages never call `fetch`/axios; feature hooks call services through TanStack Query, with keys from a key factory.
+- Forms use React Hook Form + zod schemas from `@sta/contracts`. Times are shown in the browser's timezone and sent as ISO-8601 UTC.
+
+| Feature | Screen | Data |
+|---|---|---|
+| `schedules-list` | table with filters (status, type, last-run status), pagination, status badges | `GET /api/schedules` |
+| `schedule-detail` | schedule info, runs table with expandable attempts (due/start/lag/outcome/error), result viewer, Cancel/Pause/Resume | `GET /api/schedules/:id`, `GET /api/schedules/:id/runs` |
+| `create-schedule` | type selector → type-specific fields; once (date-time picker) vs recurring (cron input + human-readable text + next 5 fires); file upload for import | `POST /api/files`, `POST /api/schedules` |
+| `push-simulator` | send the same push N times with one idempotency key; show 202/200 replay results | `POST /api/schedules/push` |
+
+Fetch policy (fetch only when needed): no fetching in `useEffect`; dependent queries gated with `enabled`; list `staleTime` ~10 s, no focus refetch; detail polls every 3 s **only** while a run is `pending`/`running`/`retrying` and the tab is visible; mutations invalidate `schedules.detail(id)` and `schedules.lists()` only.
+
+---
+
+## 11. Testing strategy
+
+| Level | Scope | Tooling |
+|---|---|---|
+| Unit — domain | state machines, `RetryPolicy`, payload VOs, timing | Vitest |
+| Unit — application | every use case with in-memory ports, `FakeClock`, seeded `Random` | Vitest |
+| Contract | repository ports (in-memory vs Prisma); `SchedulerPort` (BullMQ vs DB) | Vitest + Testcontainers |
+| Integration | Prisma repos, `FileStorage` sandbox, Mailer → Mailpit | Testcontainers |
+| E2E / smoke | create → run → success per task type; retry → failed; push same key ×N; cancel/pause/resume; two workers, no duplicate execution | Supertest + compose stack |
+| Web | service modules (mocked http), key components | Vitest + Testing Library |
+
+---
+
+## 12. Trade-offs
+
+| Decision | Benefit | Cost |
+|---|---|---|
+| Clean Architecture with per-layer packages | dependency rule enforced by the build; domain testable without infrastructure; engines swappable | more files and mapping code; slower start |
+| DB as source of truth, engine only delivers | engines interchangeable; no lost work on crash or engine switch | an extra resync loop; eventual consistency between commit and enqueue |
+| Domain-owned retry/cron instead of BullMQ built-ins | identical behaviour across engines; fully tested with `FakeClock` | reimplements features BullMQ already has |
+| At-least-once delivery + CAS guard | simple engines; duplicates harmless | every state write must be conditional |
+| DB-polling engine | no extra infrastructure; transparent | ~1 s precision; polling load on Postgres |
+| Materialize one future cron run at a time | outages collapse to one catch-up run; unique constraint blocks duplicates | next run created only when the current one starts |

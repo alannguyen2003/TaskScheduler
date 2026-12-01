@@ -1,0 +1,221 @@
+# API contract — reference notes
+
+> **Reference material — not an implementation spec.** Input for `/speckit.plan`; the feature's `contracts/` folder and the generated OpenAPI are authoritative once they exist. HTTP schemas are implemented as zod schemas in `packages/contracts` and mapped to use-case inputs in `apps/api` — they are not domain types.
+
+---
+
+## 1. Conventions
+
+| Topic | Convention |
+|---|---|
+| Base path | `/api` (except `/health`, `/ready`, `/docs`) |
+| Format | JSON, `camelCase` fields |
+| Time | ISO-8601 UTC in requests and responses (`2026-12-05T01:00:00.000Z`); cron timezone as an IANA name |
+| IDs | UUID v7 strings |
+| Correlation | Request header `X-Correlation-Id` (optional; generated if absent), always echoed in the response header and in error bodies |
+| Idempotency | `POST /api/schedules`: optional header `Idempotency-Key`. `POST /api/schedules/push`: `idempotencyKey` in the body, required. Replays return `200` + header `Idempotent-Replayed: true` |
+| Pagination | `?page=1&pageSize=20` (max 100) → `{ items, page, pageSize, total }` |
+| Docs | Swagger UI at `/docs`, JSON at `/docs-json` |
+
+### Error envelope
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request payload is invalid",
+    "details": [{ "path": "payload.to[0]", "message": "Invalid email" }],
+    "correlationId": "0193a3f2-…"
+  }
+}
+```
+
+---
+
+## 2. Enums
+
+| Enum | Values |
+|---|---|
+| `TaskType` | `FILE_READ`, `FILE_IMPORT`, `FORM_FILL`, `EMAIL` |
+| `ScheduleStatus` | `active`, `paused`, `cancelled`, `completed` |
+| `RunStatus` | `pending`, `running`, `retrying`, `success`, `failed`, `cancelled` |
+| `AttemptOutcome` | `running`, `success`, `failed`, `timeout`, `stalled` |
+| `CancelReason` | `USER_CANCELLED`, `PAUSED`, `OVERLAP_SKIPPED`, `MISFIRE_SKIPPED` |
+
+---
+
+## 3. Endpoints
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| POST | `/api/schedules` | Create a schedule | `201` (`200` on replay) |
+| POST | `/api/schedules/push` | Push from an external system | `202` (`200` on replay) |
+| GET | `/api/schedules` | List schedules | `200` |
+| GET | `/api/schedules/:id` | Schedule detail (+ latest runs) | `200` |
+| GET | `/api/schedules/:id/runs` | Runs with attempts, paginated | `200` |
+| PATCH | `/api/schedules/:id/cancel` | Cancel | `200` |
+| PATCH | `/api/schedules/:id/pause` | Pause *(added)* | `200` |
+| PATCH | `/api/schedules/:id/resume` | Resume *(added)* | `200` |
+| POST | `/api/files` | Upload files (multipart, field `files`) for `FILE_IMPORT` | `201` |
+| GET | `/health` | Liveness | `200` |
+| GET | `/ready` | Readiness: DB + active engine | `200` / `503` |
+
+### POST /api/schedules
+
+```json
+{
+  "type": "EMAIL",
+  "payload": {
+    "to": ["ops@example.test"],
+    "subject": "Daily report",
+    "body": "<p>Report attached.</p>",
+    "isHtml": true
+  },
+  "cronExpr": "0 8 * * 1-5",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "maxAttempts": 3,
+  "timeoutMs": 15000
+}
+```
+
+- Exactly one of `scheduleAt` (future ISO time) or `cronExpr` (+ optional `timezone`).
+- `maxAttempts` (1–10) and `timeoutMs` (1 000–300 000) are optional overrides.
+
+Response `201`:
+
+```json
+{
+  "id": "0193a3f2-…",
+  "type": "EMAIL",
+  "status": "active",
+  "timing": { "kind": "cron", "cronExpr": "0 8 * * 1-5", "timezone": "Asia/Ho_Chi_Minh" },
+  "nextRunAt": "2026-12-02T01:00:00.000Z",
+  "maxAttempts": 3,
+  "timeoutMs": 15000,
+  "createdAt": "2026-12-01T10:00:00.000Z"
+}
+```
+
+### POST /api/schedules/push
+
+Same body as create, plus:
+
+```json
+{ "idempotencyKey": "erp-invoice-2026-12-01-42", "source": "erp", "type": "FORM_FILL", "payload": { "…": "…" }, "scheduleAt": "2026-12-01T11:00:00.000Z" }
+```
+
+- Same key + same payload → `200`, the existing schedule, `Idempotent-Replayed: true`.
+- Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`.
+
+### GET /api/schedules
+
+Query: `status`, `type`, `lastRunStatus`, `source`, `page`, `pageSize`, `sort` (`createdAt`|`nextRunAt`, default `-createdAt`).
+
+Item: schedule fields + `lastRun: { id, status, scheduledAt, finishedAt } | null` + `nextRunAt | null`.
+
+### GET /api/schedules/:id
+
+Schedule fields + `payload` + `latestRuns` (last 5, without attempts).
+
+### GET /api/schedules/:id/runs
+
+```json
+{
+  "items": [{
+    "id": "…", "scheduledAt": "…", "status": "success", "attemptCount": 2,
+    "result": { "messageId": "<…@local.test>", "accepted": ["ops@example.test"], "rejected": [] },
+    "lastError": null, "cancelReason": null,
+    "attempts": [
+      { "attemptNo": 1, "dueAt": "…", "startedAt": "…", "finishedAt": "…", "lagMs": 42, "outcome": "failed", "errorCode": "MAIL_SEND_FAILED", "correlationId": "…" },
+      { "attemptNo": 2, "dueAt": "…", "startedAt": "…", "finishedAt": "…", "lagMs": 37, "outcome": "success", "errorCode": null, "correlationId": "…" }
+    ]
+  }],
+  "page": 1, "pageSize": 20, "total": 1
+}
+```
+
+### PATCH /:id/cancel | /:id/pause | /:id/resume
+
+No body. Returns the updated schedule. Invalid transition → `409 INVALID_STATE_TRANSITION` with `details: [{ from, action }]`.
+
+### POST /api/files
+
+Multipart, field `files` (1..`MAX_IMPORT_FILES`, each ≤ `MAX_UPLOAD_MB`, `.csv`/`.json`/`.txt`).
+
+```json
+{ "files": [{ "fileRef": "upl_0193a3f2…", "originalName": "customers.csv", "sizeBytes": 2048, "mimeType": "text/csv" }] }
+```
+
+### GET /health · GET /ready
+
+```json
+{ "status": "ok" }
+{ "status": "ready", "checks": { "database": "ok", "engine": { "name": "bullmq", "status": "ok" } } }
+```
+
+`/ready` returns `503` with the failing check marked `"down"`.
+
+---
+
+## 4. Payloads per task type
+
+| Type | Payload | Rules |
+|---|---|---|
+| `FILE_READ` | `{ path, encoding?, previewChars? }` | `path` relative to `FILES_BASE_DIR`; `encoding` default `utf8`; `previewChars` ≤ 2000, default 500 |
+| `FILE_IMPORT` | `{ files: [{ fileRef } \| { path }], format?, dataset? }` | 1..`MAX_IMPORT_FILES`; `format` = `csv`\|`json`\|`auto` (default `auto`); `dataset` label for stored records |
+| `FORM_FILL` | `{ template: { fields, output }, data }` | `fields`: `[{ key, type: string\|number\|boolean\|date, required, default? }]`; `output`: any JSON with `"{{key}}"` placeholders; unknown placeholders rejected at validation |
+| `EMAIL` | `{ to, cc?, bcc?, subject, body, isHtml? }` | `to` 1..50 valid emails; `subject` 1..200 chars; `body` ≤ 100 KB |
+
+`FILE_IMPORT` outcome: each file is processed independently. The run is `success` when at least one file is imported, with the per-file report in `result`. It is `failed` (`PARSE_ERROR` / `FILE_NOT_FOUND`) only when every file fails.
+
+`FORM_FILL` example:
+
+```json
+{
+  "template": {
+    "fields": [
+      { "key": "name", "type": "string", "required": true },
+      { "key": "amount", "type": "number", "required": true },
+      { "key": "currency", "type": "string", "required": false, "default": "VND" }
+    ],
+    "output": { "customer": "{{name}}", "invoice": { "total": "{{amount}}", "currency": "{{currency}}" } }
+  },
+  "data": { "name": "Nguyen Van A", "amount": 150000 }
+}
+```
+
+Result: `{ "output": { "customer": "Nguyen Van A", "invoice": { "total": 150000, "currency": "VND" } } }`. A placeholder that is the whole string keeps the field's type.
+
+---
+
+## 5. Error codes
+
+### HTTP (from the API)
+
+| Code | HTTP | When |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | body/query/params fail the schema |
+| `UNSUPPORTED_TASK_TYPE` | 400 | unknown `type` |
+| `INVALID_CRON_EXPRESSION` | 400 | cron cannot be parsed |
+| `SCHEDULE_IN_PAST` | 400 | `scheduleAt` is not in the future |
+| `SCHEDULE_NOT_FOUND` | 404 | unknown id |
+| `INVALID_STATE_TRANSITION` | 409 | cancel/pause/resume not allowed from current status |
+| `IDEMPOTENCY_KEY_CONFLICT` | 409 | same key, different payload |
+| `PAYLOAD_TOO_LARGE` | 413 | upload or body over limit |
+| `UNSUPPORTED_FILE_TYPE` | 415 | upload extension/MIME not allowed |
+| `SERVICE_UNAVAILABLE` | 503 | dependency down (`/ready`) |
+| `INTERNAL_ERROR` | 500 | anything unexpected (details hidden, logged) |
+
+### Run-level (stored on attempts / `lastError`, not HTTP)
+
+| Code | Retryable | When |
+|---|---|---|
+| `TASK_TIMEOUT` | yes | executor exceeded `timeoutMs` |
+| `RUN_STALLED` | yes | worker lost the run (recovered by `RecoverStalledRuns`) |
+| `MAIL_SEND_FAILED` | yes | SMTP error |
+| `FILE_NOT_FOUND` | no | path/fileRef does not exist |
+| `FILE_ACCESS_DENIED` | no | path outside the sandbox |
+| `PARSE_ERROR` | no | CSV/JSON cannot be parsed |
+| `TEMPLATE_FIELD_MISSING` | no | required form field missing |
+| `TEMPLATE_FIELD_INVALID` | no | field has the wrong type |
+| `EXECUTOR_ERROR` | yes | unexpected executor error |
