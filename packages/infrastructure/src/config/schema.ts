@@ -1,0 +1,109 @@
+import { isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
+import { z } from "zod";
+
+// Every schema carries an explicit, static error message, so a validation issue can never echo
+// the received value (FR-013). The canonical variable list is contracts/configuration.md.
+
+const required = "required";
+
+/** A string variable: absent → "required" (or the default), present but invalid → `invalid`. */
+const text = (invalid: string, accept: (value: string) => boolean) =>
+  z
+    .string({ error: (issue) => (issue.input === undefined ? required : invalid) })
+    .refine(accept, { error: invalid });
+
+const oneOf = <const T extends readonly [string, ...string[]]>(values: T) =>
+  z.enum(values, {
+    error: (issue) => (issue.input === undefined ? required : `must be one of: ${values.join(", ")}`),
+  });
+
+const integer = (min: number, max: number) => {
+  const message = `must be an integer between ${min} and ${max}`;
+  return z.coerce
+    .number({ error: message })
+    .int({ error: message })
+    .min(min, { error: message })
+    .max(max, { error: message });
+};
+
+const urlWithScheme = (schemes: readonly string[], invalid: string) =>
+  text(invalid, (value) => {
+    try {
+      return schemes.includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  });
+
+const databaseUrl = urlWithScheme(["postgres:", "postgresql:"], "must be a postgres:// or postgresql:// URL");
+const redisUrl = urlWithScheme(["redis:", "rediss:"], "must be a redis:// or rediss:// URL");
+
+/** One environment variable: its typed field name and the schema that parses it. */
+export interface VariableSpec {
+  readonly key: string;
+  readonly schema: z.ZodType;
+}
+
+const base = {
+  NODE_ENV: { key: "nodeEnv", schema: oneOf(["development", "test", "production"]).default("development") },
+  LOG_LEVEL: {
+    key: "logLevel",
+    schema: oneOf(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  },
+  LOG_PRETTY: {
+    key: "logPretty",
+    schema: oneOf(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+  },
+  DATABASE_URL: { key: "databaseUrl", schema: databaseUrl },
+  SCHEDULER_ENGINE: { key: "schedulerEngine", schema: oneOf(["bullmq", "db"]).default("bullmq") },
+  REDIS_URL: { key: "redisUrl", schema: redisUrl.optional() },
+  READINESS_CHECK_TIMEOUT_MS: { key: "readinessCheckTimeoutMs", schema: integer(100, 30_000).default(2000) },
+  SHUTDOWN_GRACE_MS: { key: "shutdownGraceMs", schema: integer(1000, 120_000).default(10_000) },
+} as const satisfies Record<string, VariableSpec>;
+
+const api = {
+  ...base,
+  PORT: { key: "port", schema: integer(1, 65_535).default(3000) },
+  HTTP_BODY_LIMIT_KB: { key: "httpBodyLimitKb", schema: integer(1, 10_240).default(1024) },
+} as const satisfies Record<string, VariableSpec>;
+
+const worker = {
+  ...base,
+  WORKER_HEARTBEAT_FILE: {
+    key: "heartbeatFile",
+    schema: text("must be an absolute path", isAbsolute).default(join(tmpdir(), "sta-worker.heartbeat")),
+  },
+} as const satisfies Record<string, VariableSpec>;
+
+export interface BaseConfig {
+  readonly nodeEnv: "development" | "test" | "production";
+  readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace" | "silent";
+  readonly logPretty: boolean;
+  readonly databaseUrl: string;
+  readonly schedulerEngine: "bullmq" | "db";
+  readonly redisUrl: string | undefined;
+  readonly readinessCheckTimeoutMs: number;
+  readonly shutdownGraceMs: number;
+}
+
+export interface ApiConfig extends BaseConfig {
+  readonly port: number;
+  readonly httpBodyLimitKb: number;
+}
+
+export interface WorkerConfig extends BaseConfig {
+  readonly heartbeatFile: string;
+}
+
+/** A service's configuration schema: its variables and the typed config they produce. */
+export interface ConfigSchema<TConfig> {
+  readonly variables: Readonly<Record<string, VariableSpec>>;
+  /** Phantom marker carrying the config type; never read at runtime. */
+  readonly _config?: TConfig;
+}
+
+export const apiSchema: ConfigSchema<ApiConfig> = { variables: api };
+export const workerSchema: ConfigSchema<WorkerConfig> = { variables: worker };

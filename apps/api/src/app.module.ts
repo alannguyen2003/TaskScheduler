@@ -1,0 +1,19 @@
+import { Module, type DynamicModule } from "@nestjs/common";
+import type { ApiConfig } from "@sta/infrastructure";
+import { ConfigModule } from "./composition/config.module.js";
+import { HealthModule } from "./composition/health.module.js";
+import { ObservabilityModule } from "./composition/observability.module.js";
+import { AllExceptionsFilter } from "./http/all-exceptions.filter.js";
+import { DOMAIN_ERROR_STATUS, DOMAIN_ERROR_STATUS_MAP } from "./http/domain-error-status.js";
+
+/** Composition root of the HTTP api (Constitution I). */
+@Module({})
+export class AppModule {
+  static forRoot(config: ApiConfig): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [ConfigModule.forRoot(config), ObservabilityModule, HealthModule.forRoot(config)],
+      providers: [{ provide: DOMAIN_ERROR_STATUS, useValue: DOMAIN_ERROR_STATUS_MAP }, AllExceptionsFilter],
+    };
+  }
+}

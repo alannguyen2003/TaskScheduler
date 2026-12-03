@@ -1,0 +1,4 @@
+{
+  "tool": "depcruise",
+  "rule": "contracts-no-backend"
+}

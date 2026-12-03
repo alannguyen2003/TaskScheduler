@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "//": "Used only by dependency-cruiser (.dependency-cruiser.cjs): the base config plus the web app's `@/` alias, so web-internal imports resolve and are checked (cycles, layer rules).",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../../apps/web/src/*"]
+    }
+  },
+  "include": ["../../packages/*/src", "../../apps/*/src", "../../apps/*/test"]
+}

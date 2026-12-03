@@ -1,0 +1,4 @@
+{
+  "tool": "depcruise",
+  "rule": "application-only-domain"
+}

@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "Schedule Task Application",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

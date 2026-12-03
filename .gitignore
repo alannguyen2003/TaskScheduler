@@ -54,3 +54,14 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Added by 001-foundation (research R17)
+**/node_modules
+**/dist
+**/src/persistence/prisma/generated
+*.tsbuildinfo
+.pnpm-store
+.env.*
+!.env.example
+
+node_modules

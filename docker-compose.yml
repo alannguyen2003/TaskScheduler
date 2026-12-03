@@ -1,0 +1,93 @@
+# Full stack (research R12): `docker compose up --build`.
+# Engine switch: `SCHEDULER_ENGINE=db docker compose up --build` — the only change needed (FR-010).
+# Infra only, for `pnpm dev`: `docker compose up -d postgres redis mailpit`.
+
+x-app-env: &app-env # Container addresses always win over the localhost values in .env.
+  DATABASE_URL: postgresql://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@postgres:5432/${POSTGRES_DB:-app}
+  REDIS_URL: redis://redis:6379
+  SCHEDULER_ENGINE: ${SCHEDULER_ENGINE:-bullmq}
+  NODE_ENV: production
+  LOG_PRETTY: "false"
+
+x-app-defaults: &app-defaults
+  env_file:
+    - path: .env
+      required: false
+  restart: unless-stopped
+  stop_grace_period: 15s # SHUTDOWN_GRACE_MS (10 s) + 5 s
+  volumes:
+    - files:/data/files
+    - uploads:/data/uploads
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # The only SMTP host in the stack, with no relay: mail can never reach real recipients (FR-011).
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "8025:8025" # web inbox
+      - "1025:1025" # SMTP
+
+  api:
+    <<: *app-defaults
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      <<: *app-env
+    ports:
+      - "3000:3000"
+
+  worker:
+    <<: *app-defaults
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      <<: *app-env
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  files:
+  uploads:

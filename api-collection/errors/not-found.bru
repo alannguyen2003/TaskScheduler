@@ -1,0 +1,26 @@
+meta {
+  name: Unknown route (404 envelope)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/nope
+  body: none
+  auth: none
+}
+
+docs {
+  Any unknown route answers 404 with the error envelope (FR-028/FR-029).
+}
+
+tests {
+  test("404 NOT_FOUND envelope", function () {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().error.code).to.equal("NOT_FOUND");
+  });
+
+  test("body correlationId equals the X-Correlation-Id header", function () {
+    expect(res.getBody().error.correlationId).to.equal(res.getHeader("x-correlation-id"));
+  });
+}

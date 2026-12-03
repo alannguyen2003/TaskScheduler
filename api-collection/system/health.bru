@@ -1,0 +1,31 @@
+meta {
+  name: Liveness (GET /health)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/health
+  body: none
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-health
+}
+
+docs {
+  Liveness: answers 200 { "status": "ok" } whenever the process can serve HTTP. It never
+  contacts a dependency (FR-016).
+}
+
+tests {
+  test("200 with { status: 'ok' }", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.eql({ status: "ok" });
+  });
+
+  test("echoes X-Correlation-Id", function () {
+    expect(res.getHeader("x-correlation-id")).to.equal("bruno-health");
+  });
+}

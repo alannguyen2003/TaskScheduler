@@ -1,6 +1,11 @@
-node_modules
-dist
-*.log
+**/node_modules
+**/dist
+**/coverage
+**/*.log
 *.md
 .git
 .env
+.env.*
+.specify
+.claude
+specs
