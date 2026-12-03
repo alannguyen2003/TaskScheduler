@@ -218,11 +218,11 @@ on.
   - unknown variables ignored;
   - the returned object is frozen;
   - `apiSchema` includes `PORT` and `HTTP_BODY_LIMIT_KB`; `workerSchema` includes `WORKER_HEARTBEAT_FILE`.
-- [ ] T026 Implement the config schemas and loader:
+- [X] T026 Implement the config schemas and loader:
   - **`packages/infrastructure/src/config/schema.ts`**: `baseSchema`, `apiSchema`, `workerSchema` (zod v4), mapping env names to camelCase fields (data-model §1).
   - **`packages/infrastructure/src/config/load-config.ts`**: `loadConfig(schema, env)` returning a frozen config; `ConfigError` with `issues: { variable, reason }[]`, whose reasons are built from issue codes and never from input values.
   - Export `ApiConfig`, `WorkerConfig`, `loadConfig`, `ConfigError` from `src/index.ts`.
-- [ ] T027 Create `.env.example` at the repository root:
+- [X] T027 Create `.env.example` at the repository root:
   - **Service variables**: every variable in [contracts/configuration.md](./contracts/configuration.md), each preceded by a comment giving its meaning and default. Use local-dev values: `DATABASE_URL=postgresql://app:app@localhost:5432/app`, `REDIS_URL=redis://localhost:6379`.
   - **Compose-only variables**: `POSTGRES_USER=app`, `POSTGRES_PASSWORD=app`, `POSTGRES_DB=app`, under a "compose only" heading.
 - [X] T028 [P] Implement `AlsCorrelationContext` (`AsyncLocalStorage`) in `packages/infrastructure/src/observability/als-correlation-context.ts`. Write the unit test `als-correlation-context.unit.test.ts` first. It checks that:
@@ -239,50 +239,50 @@ on.
   - **Pretty output**: the `pino-pretty` transport only when `pretty`.
   - **Raw access**: expose `raw` (the underlying pino instance) for the api's pino-http wiring.
   - **Contract**: add `packages/infrastructure/src/observability/pino-logger.contract.test.ts`, which runs `describeLoggerContract` (T020) against `PinoLogger` by parsing destination-stream lines into entries.
-- [ ] T030 Set up Prisma in `packages/infrastructure` (research R11):
+- [X] T030 Set up Prisma in `packages/infrastructure` (research R11):
   - `prisma/schema.prisma`: `datasource db { provider = "postgresql" }`; generator `prisma-client` with `output = "../src/persistence/prisma/generated"` and `moduleFormat = "esm"`; no models.
   - `prisma.config.ts`: schema path, migrations path, `datasource.url` from `DATABASE_URL`.
   - `prisma/migrations/0000_baseline/migration.sql`: comment-only empty migration, created with `prisma migrate dev --create-only --name baseline` and renamed. Include the generated `migration_lock.toml`.
   - `prisma/seed.ts`: connects, logs `seed.nothing_to_seed`, disconnects, exits 0.
   - `src/persistence/prisma/prisma-client.factory.ts`: `createPrismaClient({ databaseUrl, connectionTimeoutMs })`, using the `PrismaPg` adapter.
   - Run `pnpm db:generate`.
-- [ ] T031 Write and pass the integration test `packages/infrastructure/src/persistence/prisma/migrations.int.test.ts` (FR-003). Using Testcontainers `postgres:17-alpine`, it checks that:
+- [X] T031 Write and pass the integration test `packages/infrastructure/src/persistence/prisma/migrations.int.test.ts` (FR-003). Using Testcontainers `postgres:17-alpine`, it checks that:
   - `prisma migrate deploy` on an empty DB records `0000_baseline` in `_prisma_migrations`;
   - a second deploy is a no-op;
   - running the seed twice exits 0 both times.
-- [ ] T032 [P] Implement `createRedisClient({ redisUrl, connectTimeoutMs })` in `packages/infrastructure/src/redis/redis-client.factory.ts` (research R8). Options:
+- [X] T032 [P] Implement `createRedisClient({ redisUrl, connectTimeoutMs })` in `packages/infrastructure/src/redis/redis-client.factory.ts` (research R8). Options:
   - `lazyConnect: true`, `enableOfflineQueue: false`, `maxRetriesPerRequest: 1`;
   - `retryStrategy`: capped backoff ≤ 1000 ms, so it never gives up.
   Export it from `src/index.ts`.
 
 ### API bootstrap (`apps/api`, COMPOSITION ROOT)
 
-- [ ] T033 Create the api composition modules:
+- [X] T033 Create the api composition modules:
   - **`apps/api/src/composition/config.module.ts`**: global dynamic module `ConfigModule.forRoot(config)` providing `APP_CONFIG`.
   - **`apps/api/src/composition/observability.module.ts`**: global module providing `CLOCK` → `SystemClock`, `ID_GENERATOR` → `UuidV7IdGenerator`, `CORRELATION_CONTEXT` → `AlsCorrelationContext`, and `LOGGER` → `PinoLogger` with `service: "api"`, the config's level and pretty setting, and `getCorrelationId` from the context.
   - **`apps/api/src/composition/nest-logger.adapter.ts`**: implements Nest `LoggerService` by forwarding to the `Logger` port with event `nest.<context>`.
-- [ ] T034 [P] Write failing tests in `apps/api/src/http/correlation.middleware.unit.test.ts` for `createCorrelationMiddleware(context, ids)`:
+- [X] T034 [P] Write failing tests in `apps/api/src/http/correlation.middleware.unit.test.ts` for `createCorrelationMiddleware(context, ids)`:
   - a valid incoming header is reused;
   - a missing header → the id comes from `ids.next()`. Use an **inline** stub (`{ next: () => "gen-1" }`) declared in this test file; do not add a shared `IdGenerator` fake (see global rules);
   - an invalid header (tab, 129 chars) → replaced;
   - the response header is set **before** `next()` runs;
   - `next()` executes inside `context.run(id, …)`.
-- [ ] T035 Implement `createCorrelationMiddleware` in `apps/api/src/http/correlation.middleware.ts`, using `CORRELATION_ID_HEADER` and `CORRELATION_ID_PATTERN` from `@sta/contracts`.
-- [ ] T036 [P] Write failing tests in `apps/api/src/http/all-exceptions.filter.unit.test.ts` for the filter core:
+- [X] T035 Implement `createCorrelationMiddleware` in `apps/api/src/http/correlation.middleware.ts`, using `CORRELATION_ID_HEADER` and `CORRELATION_ID_PATTERN` from `@sta/contracts`.
+- [X] T036 [P] Write failing tests in `apps/api/src/http/all-exceptions.filter.unit.test.ts` for the filter core:
   - `ServiceUnavailableError(details)` → 503 `SERVICE_UNAVAILABLE` with those details;
   - an unknown `Error` → 500 `INTERNAL_ERROR` with the message `"An unexpected error occurred"`, no stack in the body, and an `http.unhandled_error` log with `err` (use `InMemoryLogger`);
   - the body's `correlationId` equals `context.currentId()`;
   - every body parses with `ErrorEnvelopeSchema`.
-- [ ] T037 Implement the filter core and its supporting files:
+- [X] T037 Implement the filter core and its supporting files:
   - **`apps/api/src/http/service-unavailable.error.ts`**: carries `details`.
   - **`apps/api/src/http/domain-error-status.ts`**: `DOMAIN_ERROR_STATUS: Readonly<Record<string, number>>`, empty in 001, plus a `DOMAIN_ERROR_STATUS` DI token. Provide the map as an injectable value provider in `AppModule`, so the filter receives it through DI.
   - **`apps/api/src/http/all-exceptions.filter.ts`**: a `@Catch()` filter with an envelope builder, the 503 and 500 paths, and an injected `Logger` and `CorrelationContext`.
-- [ ] T038 Create the api HTTP pipeline and entry point:
+- [X] T038 Create the api HTTP pipeline and entry point:
   - **`apps/api/src/http/configure-http-app.ts`**: `configureHttpApp(app, deps)`. It registers, in this order (research R6):
     1. the correlation middleware;
     2. a placeholder slot for request logging (filled by T083, checked by T095);
     3. `express.json({ limit: \`${httpBodyLimitKb}kb\` })`.
-    Then it sets `setGlobalPrefix("api", { exclude: ["health", "ready"] })` and registers the filter **through DI**: `AllExceptionsFilter` is a provider in `AppModule` with its injected `LOGGER`, `CORRELATION_CONTEXT` and `DOMAIN_ERROR_STATUS`, and `configureHttpApp` calls `app.useGlobalFilters(app.get(AllExceptionsFilter))`. This keeps DI and still catches errors raised in Express middleware such as the body parser (guarded by the 400 and 413 cases in T087).
+    It does **not** use `setGlobalPrefix` (amended during implementation: Nest mounts its not-found handler under the global prefix, so unknown non-prefixed paths got Express's HTML 404 instead of the envelope). Business controllers use `API_PREFIX` in their own path. It registers the filter **through DI**: `AllExceptionsFilter` is a provider in `AppModule` with its injected `LOGGER`, `CORRELATION_CONTEXT` and `DOMAIN_ERROR_STATUS`, and `configureHttpApp` calls `app.useGlobalFilters(app.get(AllExceptionsFilter))`. This keeps DI and still catches errors raised in Express middleware such as the body parser (guarded by the 400 and 413 cases in T087).
   - **`apps/api/src/app.module.ts`**: `AppModule.forRoot(config)`.
   - **`apps/api/src/main.ts`**:
     1. `loadConfig(apiSchema, process.env)`;
@@ -291,14 +291,14 @@ on.
     4. `configureHttpApp`;
     5. `listen(config.port)`.
     Log `app.starting` (`engine`, `nodeEnv`, `version`) and `app.ready` (`port`). Wrap `listen()` so that a failure such as `EADDRINUSE` is logged as `app.listen_failed` (fatal, with `err`), followed by `process.exit(1)`.
-- [ ] T039 Create the e2e harness `apps/api/test/support/create-test-app.ts`:
+- [X] T039 Create the e2e harness `apps/api/test/support/create-test-app.ts`:
   - It builds a `TestingModule` from `AppModule.forRoot(testConfig)`, accepting provider overrides (for example `HEALTH_INDICATORS`) and an optional extra controller list.
   - It applies `configureHttpApp`, captures log records through a `PinoLogger` destination stream, and returns `{ app, http: supertest agent, logs(): object[] }`.
   - Add `apps/api/test/smoke.e2e.test.ts`: an unknown route returns any response carrying `X-Correlation-Id`. This proves the harness works.
 
 ### Worker bootstrap (`apps/worker`, COMPOSITION ROOT)
 
-- [ ] T040 Create the worker bootstrap:
+- [X] T040 Create the worker bootstrap:
   - **Composition modules** `apps/worker/src/composition/config.module.ts` and `observability.module.ts`: the same providers as the api's T033, with `service: "worker"`.
   - **`apps/worker/src/worker.module.ts`**: `WorkerModule.forRoot(config)`.
   - **`apps/worker/src/bootstrap.ts`**: `bootstrapWorker(config, overrides?)` creates the context with `NestFactory.createApplicationContext` and logs `app.starting` inside `context.run(ids.next(), …)`.
@@ -323,13 +323,13 @@ See [quickstart.md §4–5](./quickstart.md).
 
 ### Tests for User Story 2 ⚠️ write first, see them fail
 
-- [ ] T041 [P] [US2] Write failing tests in `packages/application/src/use-cases/check-readiness.unit.test.ts`, using `FakeClock`, `StubHealthIndicator` and `InMemoryLogger`. Cover:
+- [X] T041 [P] [US2] Write failing tests in `packages/application/src/use-cases/check-readiness.unit.test.ts`, using `FakeClock`, `StubHealthIndicator` and `InMemoryLogger`. Cover:
   - all indicators ok → `{ ready: true, checks: { database: "ok", engine: "ok" }, engine: "bullmq" }`;
   - one rejects → that check is `down`, plus a `readiness.check_failed` log with `reason: "error"`;
   - one hangs past `timeoutMs` → `down` with `reason: "timeout"`, and its `AbortSignal` is aborted;
   - indicators start in parallel (both are called before either settles);
   - the result is independent of indicator order.
-- [ ] T042 [P] [US2] Create the reusable HealthIndicator contract suite `packages/application/src/testing/health-indicator.contract.ts`: `describeHealthIndicatorContract(t: TestApi, label, setup)` (it imports nothing from `vitest`, like T018), where setup provides `makeUp()` and `makeDown()`. It asserts that:
+- [X] T042 [P] [US2] Create the reusable HealthIndicator contract suite `packages/application/src/testing/health-indicator.contract.ts`: `describeHealthIndicatorContract(t: TestApi, label, setup)` (it imports nothing from `vitest`, like T018), where setup provides `makeUp()` and `makeDown()`. It asserts that:
   - an up indicator resolves;
   - a down indicator rejects;
   - aborting the signal settles the check promptly (≤ 100 ms after abort).
@@ -337,15 +337,15 @@ See [quickstart.md §4–5](./quickstart.md).
   Also add:
   - `StubHealthIndicator` (`up` / `down` / `hang` modes) in `packages/application/src/testing/stub-health-indicator.ts`, exported from `src/testing/index.ts`;
   - `packages/application/src/testing/stub-health-indicator.contract.test.ts`.
-- [ ] T043 [P] [US2] Write failing tests in `packages/contracts/src/health.unit.test.ts`. `LivenessResponseSchema` and `ReadinessResponseSchema` accept the 200 examples in [contracts/http-api.openapi.yaml](./contracts/http-api.openapi.yaml), and reject extra keys and unknown engine names.
-- [ ] T044 [P] [US2] Write failing integration tests that run `describeHealthIndicatorContract` against real containers (Testcontainers `postgres:17-alpine`, `redis:7-alpine`). Also check that:
+- [X] T043 [P] [US2] Write failing tests in `packages/contracts/src/health.unit.test.ts`. `LivenessResponseSchema` and `ReadinessResponseSchema` accept the 200 examples in [contracts/http-api.openapi.yaml](./contracts/http-api.openapi.yaml), and reject extra keys and unknown engine names.
+- [X] T044 [P] [US2] Write failing integration tests that run `describeHealthIndicatorContract` against real containers (Testcontainers `postgres:17-alpine`, `redis:7-alpine`). Also check that:
   - after `container.stop()`, `check()` rejects within the timeout;
   - after `container.restart()`, it resolves again **without** recreating the client (FR-018), within 5 s of the container accepting connections again. Poll `check()` every 250 ms and assert the first success arrives in ≤ 5000 ms (SC-004).
 
   Files:
   - `packages/infrastructure/src/health/prisma-health-indicator.int.test.ts`;
   - `packages/infrastructure/src/health/redis-health-indicator.int.test.ts`.
-- [ ] T045 [P] [US2] Write failing e2e tests in `apps/api/test/health.e2e.test.ts`, using `create-test-app` and overriding `HEALTH_INDICATORS` with stubs:
+- [X] T045 [P] [US2] Write failing e2e tests in `apps/api/test/health.e2e.test.ts`, using `create-test-app` and overriding `HEALTH_INDICATORS` with stubs:
   - `GET /health` → 200 `{status:"ok"}` with `Cache-Control: no-store`, **even with all stubs down**, in under 1 s;
   - `GET /ready`, all up → 200 matching `ReadinessResponseSchema`, with `engine.name` from config;
   - database down → 503 envelope `SERVICE_UNAVAILABLE` with `details: [{path:"checks.database",message:"down"}]`;
@@ -353,45 +353,45 @@ See [quickstart.md §4–5](./quickstart.md).
   - with `SCHEDULER_ENGINE=db` → `engine.name` is `"db"`, and no Redis client provider is instantiated;
   - `GET /api/health` → 404 (both endpoints sit outside the prefix);
   - **real dependencies down at boot** (spec edge case), with **no stub overrides**: `DATABASE_URL=postgresql://x:y@127.0.0.1:1/db`, `REDIS_URL=redis://127.0.0.1:1`. The app boots, `/health` returns 200 in under 1 s, and `/ready` returns 503 with both checks down, in under 3 s.
-- [ ] T046 [P] [US2] Write failing tests in `apps/api/src/http/openapi.unit.test.ts`. The generated OpenAPI document contains the paths `/health` and `/ready` and the component `ErrorEnvelope`, and the `/ready` 503 response references `ErrorEnvelope` (FR-020).
+- [X] T046 [P] [US2] Write failing tests in `apps/api/src/http/openapi.unit.test.ts`. The generated OpenAPI document contains the paths `/health` and `/ready` and the component `ErrorEnvelope`, and the `/ready` 503 response references `ErrorEnvelope` (FR-020).
 
 ### Implementation for User Story 2
 
-- [ ] T047 [US2] Implement `LivenessResponseSchema`, `ReadinessResponseSchema` and `CheckStatus` in `packages/contracts/src/health.ts`, matching [contracts/http-api.openapi.yaml](./contracts/http-api.openapi.yaml). Export them from `src/index.ts`.
-- [ ] T048 [US2] Implement the `CheckReadiness` use case in `packages/application/src/use-cases/check-readiness.ts` (plain class, no decorators):
+- [X] T047 [US2] Implement `LivenessResponseSchema`, `ReadinessResponseSchema` and `CheckStatus` in `packages/contracts/src/health.ts`, matching [contracts/http-api.openapi.yaml](./contracts/http-api.openapi.yaml). Export them from `src/index.ts`.
+- [X] T048 [US2] Implement the `CheckReadiness` use case in `packages/application/src/use-cases/check-readiness.ts` (plain class, no decorators):
   - constructor `(indicators: HealthIndicator[], clock: Clock, logger: Logger, options: { timeoutMs: number; engine: "bullmq" | "db" })`;
   - `execute(): Promise<ReadinessResult>`, per data-model §4;
   - each check races `clock.delay(timeoutMs, signal)` and aborts the loser.
 
   Export it from `src/index.ts`.
-- [ ] T049 [P] [US2] Implement the infrastructure health indicators in `packages/infrastructure/src/health/`. Export both from `src/index.ts`.
+- [X] T049 [P] [US2] Implement the infrastructure health indicators in `packages/infrastructure/src/health/`. Export both from `src/index.ts`.
   - **`prisma-health-indicator.ts`**: `PrismaHealthIndicator(name, prisma)`, which runs `` $queryRaw`SELECT 1` `` and rejects on abort.
   - **`redis-health-indicator.ts`**: `RedisHealthIndicator(name, redis)`, which connects if `status === "wait"`, sends `PING`, and rejects on abort.
-- [ ] T050 [US2] Create the health composition module `apps/api/src/composition/health.module.ts`:
+- [X] T050 [US2] Create the health composition module `apps/api/src/composition/health.module.ts`:
   - **`PRISMA_CLIENT`**: built with `createPrismaClient`, timeout = `readinessCheckTimeoutMs`; `$disconnect` in `onModuleDestroy`.
   - **`REDIS_CLIENT`**: registered **only** when `schedulerEngine === "bullmq"`; `quit()` on destroy.
   - **`HEALTH_INDICATORS`**: `[PrismaHealthIndicator("database"), engine === "bullmq" ? RedisHealthIndicator("engine") : PrismaHealthIndicator("engine")]`.
   - **`CheckReadiness`**: via `useFactory`, injecting `HEALTH_INDICATORS`, `CLOCK`, `LOGGER` and `APP_CONFIG`.
 
   Import the module in `AppModule`. **No eager connection**: no `$connect()` in `onModuleInit`, and the Redis client keeps `lazyConnect`, so the api boots while dependencies are down (proved by T045's real-dependency case).
-- [ ] T051 [US2] Implement `HealthController` in `apps/api/src/health/health.controller.ts`:
+- [X] T051 [US2] Implement `HealthController` in `apps/api/src/health/health.controller.ts`:
   - `GET /health` → `{status:"ok"}`;
   - `GET /ready` → `CheckReadiness.execute()`; ready → 200 body per contract; not ready → throw `ServiceUnavailableError`, with details for down checks only, and the engine message `down (engine: <name>)`.
   - Set `Cache-Control: no-store` on both.
-- [ ] T052 [US2] Implement `setupOpenApi(app)` in `apps/api/src/http/openapi.ts` (research R16):
+- [X] T052 [US2] Implement `setupOpenApi(app)` in `apps/api/src/http/openapi.ts` (research R16):
   - `SwaggerModule` at `/docs`, with JSON at `/docs-json`;
   - components built from `z.toJSONSchema(...)` of `LivenessResponseSchema`, `ReadinessResponseSchema` and `ErrorEnvelopeSchema`;
   - `@ApiResponse({ schema: { $ref } })` on the controller methods.
 
-  Call it from `configureHttpApp`, and exclude `docs` from the `api` prefix.
-- [ ] T053 [US2] Create the Bruno API collection in `api-collection/` (constitution Tech & Ops: the API collection reflects every endpoint change; research R18):
+  Call it from `configureHttpApp`; `/docs` stays at the root.
+- [X] T053 [US2] Create the Bruno API collection in `api-collection/` (constitution Tech & Ops: the API collection reflects every endpoint change; research R18):
   - `bruno.json`;
   - `environments/local.bru` (`baseUrl: http://localhost:3000`);
   - `system/health.bru` and `system/ready.bru`;
   - `errors/not-found.bru` (`GET {{baseUrl}}/nope`).
 
   Each request has a `tests` block asserting the expected status code and the presence of the `X-Correlation-Id` response header. `ready.bru` includes, in its `docs` block, the 503 envelope examples from [contracts/http-api.openapi.yaml](./contracts/http-api.openapi.yaml).
-- [ ] T054 [US2] Wire the worker's startup readiness probe:
+- [X] T054 [US2] Wire the worker's startup readiness probe:
   - **`apps/worker/src/composition/health.module.ts`**: the same providers as T050.
   - **`apps/worker/src/bootstrap.ts`**: after `app.starting`, run `CheckReadiness.execute()` once inside the same correlation scope, and log `app.ready` with `engine` and `dependencies: { database, engine }`.
   - **Test**: write `apps/worker/src/bootstrap.unit.test.ts` first. It uses stub indicators and `InMemoryLogger`, and checks that `app.ready` reports the stub statuses and the configured engine.
@@ -414,7 +414,7 @@ See [quickstart.md §4–5](./quickstart.md).
 
 ### Tests for User Story 1 ⚠️ write first, see them fail
 
-- [ ] T055 [P] [US1] Write failing tests in `packages/infrastructure/src/lifecycle/graceful-shutdown.unit.test.ts` for `createGracefulShutdown({ close, logger, clock, graceMs, exit })` (FR-031):
+- [X] T055 [P] [US1] Write failing tests in `packages/infrastructure/src/lifecycle/graceful-shutdown.unit.test.ts` for `createGracefulShutdown({ close, logger, clock, graceMs, exit })` (FR-031):
   - the first signal logs `app.shutdown_started {signal}`, awaits `close()`, logs `app.shutdown_completed {durationMs, forced:false}` and calls `exit(0)`;
   - a second signal during shutdown is logged and ignored;
   - `close()` exceeding `graceMs` (advanced with `FakeClock`) → `forced:true` and `exit(1)`;
@@ -424,10 +424,10 @@ See [quickstart.md §4–5](./quickstart.md).
   - the in-flight request completes with 200;
   - a new connection afterwards is refused;
   - shutdown completes with `forced: false`, and the `exit` spy is called with 0 (FR-031).
-- [ ] T056 [P] [US1] Write failing tests for the worker heartbeat and healthcheck:
+- [X] T056 [P] [US1] Write failing tests for the worker heartbeat and healthcheck:
   - **`apps/worker/src/lifecycle/heartbeat.unit.test.ts`**: `Heartbeat(file, clock, fs-like writer)`. It writes `clock.now().getTime()` on start and every 5000 ms (advance `FakeClock`), and stops writing and removes the file on `stop()`.
   - **`apps/worker/src/healthcheck.unit.test.ts`**: the pure function `isHeartbeatFresh(contents: string | undefined, nowMs, maxAgeMs = 20000)`. Missing → false; non-numeric → false; age 19 s → true; age 21 s → false.
-- [ ] T057 [P] [US1] Write failing web tests:
+- [X] T057 [P] [US1] Write failing web tests:
   - **`apps/web/src/services/http-client.test.ts`** (mock `fetch`):
     - every request sends `X-Correlation-Id`, which matches `CORRELATION_ID_PATTERN`;
     - an envelope error body → `ApiError{status, code, message, details, correlationId}`;
@@ -438,7 +438,7 @@ See [quickstart.md §4–5](./quickstart.md).
 
 ### Implementation for User Story 1
 
-- [ ] T058 [US1] Implement `createGracefulShutdown` in `packages/infrastructure/src/lifecycle/graceful-shutdown.ts` and export it.
+- [X] T058 [US1] Implement `createGracefulShutdown` in `packages/infrastructure/src/lifecycle/graceful-shutdown.ts` and export it.
   - **Api**: create `apps/api/src/lifecycle/install-api-shutdown.ts`, exporting `installApiShutdown(app, { logger, clock, graceMs, exit, processLike })`. It returns `{ shutdown(signal) }` and registers `SIGTERM`/`SIGINT` on `processLike`. The `close` function:
     1. stops accepting connections (`server.close`);
     2. calls `server.closeIdleConnections()`;
@@ -447,11 +447,11 @@ See [quickstart.md §4–5](./quickstart.md).
 
     `main.ts` calls it with the real `process` and `process.exit`. The T055 e2e calls it with an `EventEmitter` and an `exit` spy, so the test process never exits. This is the single seam both use.
   - **Worker `bootstrap.ts`**: the same signals; `close` stops the heartbeat, then `app.close()`.
-- [ ] T059 [US1] Implement the worker heartbeat and healthcheck:
+- [X] T059 [US1] Implement the worker heartbeat and healthcheck:
   - **`apps/worker/src/lifecycle/heartbeat.ts`**: the loop uses `clock.delay` with an abort signal.
   - **`apps/worker/src/healthcheck.ts`**: exports `isHeartbeatFresh`. When run as main, it reads `WORKER_HEARTBEAT_FILE` (default as in the config contract) and exits 0 or 1.
   - **Wiring**: start the heartbeat in `bootstrap.ts` after `app.ready`, and stop it on shutdown.
-- [ ] T060 [P] [US1] Create `apps/api/Dockerfile` (multi-stage, research R3) and `apps/api/docker-entrypoint.sh`:
+- [X] T060 [P] [US1] Create `apps/api/Dockerfile` (multi-stage, research R3) and `apps/api/docker-entrypoint.sh`:
   - **Base**: `node:22-alpine` with corepack pnpm.
   - **Stages**:
     1. `pnpm fetch`;
@@ -460,26 +460,26 @@ See [quickstart.md §4–5](./quickstart.md).
     4. `pnpm deploy --filter @sta/api --prod /out`.
   - **Runtime**: runs as user `node`; `EXPOSE 3000`; `HEALTHCHECK` via a `node -e` fetch of `http://localhost:3000/health`.
   - **Entrypoint** (`#!/bin/sh`, `set -e`): `prisma migrate deploy --config node_modules/@sta/infrastructure/prisma.config.ts`, then `exec node dist/main.js`. T078 inserts the config check before the migrate step.
-- [ ] T061 [P] [US1] Create `apps/worker/Dockerfile`: the same stages as T060 for `@sta/worker`, without `EXPOSE`. `HEALTHCHECK CMD node dist/healthcheck.js`; `CMD ["node","dist/main.js"]`.
-- [ ] T062 [P] [US1] Create `apps/web/Dockerfile` and `apps/web/nginx.conf`:
+- [X] T061 [P] [US1] Create `apps/worker/Dockerfile`: the same stages as T060 for `@sta/worker`, without `EXPOSE`. `HEALTHCHECK CMD node dist/healthcheck.js`; `CMD ["node","dist/main.js"]`.
+- [X] T062 [P] [US1] Create `apps/web/Dockerfile` and `apps/web/nginx.conf`:
   - **Dockerfile**: a build stage (`pnpm --filter @sta/web... build`), then an `nginx:alpine` runtime with `dist` copied to `/usr/share/nginx/html`.
   - **`nginx.conf`**:
     - listens on 80;
     - SPA fallback `try_files $uri /index.html`;
     - `location ~ ^/(api|health|ready|docs)` → `proxy_pass http://api:3000`, passing `X-Correlation-Id` through;
     - `HEALTHCHECK` via `wget -q --spider http://localhost/`.
-- [ ] T063 [US1] Create `docker-compose.yml` exactly per research R12:
+- [X] T063 [US1] Create `docker-compose.yml` exactly per research R12:
   - **Services**: `postgres:17-alpine` (`pg_isready`), `redis:7-alpine` (`redis-cli ping`), `axllent/mailpit` (pinned tag; ports 8025 and 1025), `api` (port 3000), `worker`, `web` (`5173:80`).
   - **Ordering**: api and worker use `depends_on` postgres and redis with `condition: service_healthy`; web depends on api being healthy.
   - **Configuration**: `DATABASE_URL` built from the `POSTGRES_*` variables with host `postgres`; `REDIS_URL=redis://redis:6379`; `SCHEDULER_ENGINE: ${SCHEDULER_ENGINE:-bullmq}` on api and worker; `env_file: .env` optional.
   - **Volumes**: named `pgdata`, `files` → `/data/files` and `uploads` → `/data/uploads`, mounted in api and worker.
   - **Lifecycle**: `stop_grace_period: 15s`; `restart: unless-stopped` on api, worker and web.
-- [ ] T064 [US1] Implement the web services layer in `apps/web/src/services/`:
+- [X] T064 [US1] Implement the web services layer in `apps/web/src/services/`:
   - **`api-error.ts`**: the `ApiError` class.
   - **`http-client.ts`**: `request<T>(path, init, schema)`. It sets `X-Correlation-Id` via `crypto.randomUUID()`, parses success bodies with the given zod schema, and parses failures with `ErrorEnvelopeSchema`.
   - **`health.service.ts`**: `getReadiness()`, which maps a 503 envelope to `{ ready:false, down }`.
   - **`query-keys.ts`**: `systemKeys.readiness()`.
-- [ ] T065 [US1] Implement the web shell:
+- [X] T065 [US1] Implement the web shell:
   - **Hook** `apps/web/src/features/system-status/hooks/use-readiness.ts`: `useQuery({ queryKey: systemKeys.readiness(), queryFn: getReadiness, staleTime: 0, refetchOnWindowFocus: true, retry: false })`. No `refetchInterval`, no `useEffect` (Principle IX, research R13).
   - **Component** `apps/web/src/features/system-status/components/ReadinessIndicator.tsx`: a shadcn `Badge`, plus a "Recheck" `Button` that calls `refetch()` and is disabled while fetching.
   - **shadcn/ui components** `card`, `badge`, `button` in `apps/web/src/shared/ui/`.
@@ -488,7 +488,7 @@ See [quickstart.md §4–5](./quickstart.md).
     - `apps/web/src/app/layout.tsx` (header with app name, a navigation placeholder, `ReadinessIndicator`);
     - `apps/web/src/app/router.tsx` (route `/` → a welcome card; `*` → a "Page not found" card).
   - **Entry**: update `apps/web/src/main.tsx` to render it.
-- [ ] T066 [US1] Validate US1 end to end. Run [quickstart.md](./quickstart.md) §3 (six services healthy, dashboard shows "API ready"), §7 (engine switch to `db`), §9 (graceful shutdown, exit 0), §10 (persistence) and §11 (`pnpm dev` watch restart after editing `packages/application/src/use-cases/check-readiness.ts`). If the `node --watch` module tracking in §11 fails, apply the research R2 fallback and record the outcome in research.md.
+- [X] T066 [US1] Validate US1 end to end. Run [quickstart.md](./quickstart.md) §3 (six services healthy, dashboard shows "API ready"), §7 (engine switch to `db`), §9 (graceful shutdown, exit 0), §10 (persistence) and §11 (`pnpm dev` watch restart after editing `packages/application/src/use-cases/check-readiness.ts`). If the `node --watch` module tracking in §11 fails, apply the research R2 fallback and record the outcome in research.md.
 
 **Checkpoint**: MVP done. US2 and US1 work together, and the stack is demonstrable.
 

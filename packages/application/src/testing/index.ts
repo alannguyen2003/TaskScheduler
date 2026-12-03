@@ -5,3 +5,5 @@ export { FakeClock } from "./fake-clock.js";
 export { InMemoryLogger } from "./in-memory-logger.js";
 export { describeClockContract, type ClockHarness } from "./clock.contract.js";
 export { describeLoggerContract, type CapturedLogEntry, type LoggerHarness } from "./logger.contract.js";
+export { StubHealthIndicator, type StubMode } from "./stub-health-indicator.js";
+export { describeHealthIndicatorContract, type HealthIndicatorHarness } from "./health-indicator.contract.js";

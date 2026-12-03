@@ -1,0 +1,52 @@
+meta {
+  name: Readiness (GET /ready)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/ready
+  body: none
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-ready
+}
+
+docs {
+  Readiness: the database and the selected engine's backing store are reachable (FR-017).
+
+  200:
+  { "status": "ready", "checks": { "database": "ok", "engine": { "name": "bullmq", "status": "ok" } } }
+
+  503 (database down):
+  { "error": { "code": "SERVICE_UNAVAILABLE", "message": "Service is not ready",
+               "details": [{ "path": "checks.database", "message": "down" }],
+               "correlationId": "bruno-ready" } }
+
+  503 (engine down):
+  { "error": { "code": "SERVICE_UNAVAILABLE", "message": "Service is not ready",
+               "details": [{ "path": "checks.engine", "message": "down (engine: bullmq)" }],
+               "correlationId": "bruno-ready" } }
+
+  Try it: `docker compose stop postgres`, send, then `docker compose start postgres`.
+}
+
+tests {
+  test("200 ready, or 503 with the error envelope", function () {
+    const status = res.getStatus();
+    expect([200, 503]).to.include(status);
+    if (status === 200) {
+      expect(res.getBody().status).to.equal("ready");
+    } else {
+      expect(res.getBody().error.code).to.equal("SERVICE_UNAVAILABLE");
+      expect(res.getBody().error.correlationId).to.equal("bruno-ready");
+    }
+  });
+
+  test("echoes X-Correlation-Id and is never cached", function () {
+    expect(res.getHeader("x-correlation-id")).to.equal("bruno-ready");
+    expect(res.getHeader("cache-control")).to.equal("no-store");
+  });
+}

@@ -1,4 +1,26 @@
+export { ConfigError, loadConfig, type ConfigIssue } from "./config/load-config.js";
+export {
+  apiSchema,
+  workerSchema,
+  type ApiConfig,
+  type BaseConfig,
+  type ConfigSchema,
+  type WorkerConfig,
+} from "./config/schema.js";
 export { UuidV7IdGenerator } from "./ids/uuid-v7-id-generator.js";
 export { AlsCorrelationContext } from "./observability/als-correlation-context.js";
 export { PinoLogger, type PinoLevel, type PinoLoggerOptions } from "./observability/pino-logger.js";
+export {
+  createPrismaClient,
+  PrismaClient,
+  type PrismaClientOptions,
+} from "./persistence/prisma/prisma-client.factory.js";
+export { createRedisClient, type Redis, type RedisClientOptions } from "./redis/redis-client.factory.js";
 export { SystemClock } from "./time/system-clock.js";
+export { PrismaHealthIndicator } from "./health/prisma-health-indicator.js";
+export { RedisHealthIndicator } from "./health/redis-health-indicator.js";
+export {
+  createGracefulShutdown,
+  type GracefulShutdownOptions,
+  type Shutdown,
+} from "./lifecycle/graceful-shutdown.js";

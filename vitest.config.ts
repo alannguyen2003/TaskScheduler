@@ -22,7 +22,7 @@ const exclude = ["**/node_modules/**", "**/dist/**", "tooling/arch/fixtures/**"]
 const nodeProject = (
   name: string,
   include: string[],
-  extra: { testTimeout?: number } = {},
+  extra: { testTimeout?: number; hookTimeout?: number } = {},
 ): TestProjectInlineConfiguration => ({
   plugins: [swcPlugin()],
   resolve: { conditions },
@@ -37,8 +37,8 @@ export default defineConfig({
     projects: [
       nodeProject("unit", ["**/*.unit.test.ts"]),
       nodeProject("contract", ["**/*.contract.test.ts"]),
-      nodeProject("integration", ["**/*.int.test.ts"], { testTimeout: 120_000 }),
-      nodeProject("e2e", ["apps/*/test/**/*.e2e.test.ts"], { testTimeout: 120_000 }),
+      nodeProject("integration", ["**/*.int.test.ts"], { testTimeout: 120_000, hookTimeout: 180_000 }),
+      nodeProject("e2e", ["apps/*/test/**/*.e2e.test.ts"], { testTimeout: 120_000, hookTimeout: 180_000 }),
       {
         extends: "./apps/web/vite.config.ts",
         test: {

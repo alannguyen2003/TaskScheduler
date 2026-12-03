@@ -1,0 +1,14 @@
+// Database schema (research R11). Feature 001 defines no models; feature 002 adds the first ones.
+// The connection URL lives in prisma.config.ts (Prisma 7).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/persistence/prisma/generated"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  runtime             = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}

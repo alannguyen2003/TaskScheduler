@@ -558,3 +558,26 @@ established runner for the submission).
 
 **`domain` and `application` have zero runtime dependencies.** Their tests use the root
 dev dependency `vitest` only.
+
+## Implementation notes (amendments found while building)
+
+- **R6, correlation after body parsing.** Body parsing completes in stream callbacks that run
+  outside the request's AsyncLocalStorage context. A second middleware,
+  `createCorrelationRebind`, re-enters the context right after `express.json`, using the id the
+  first middleware set on the response. The final order is: correlation → request logging →
+  `express.json` → correlation rebind → routes.
+- **R7, no `setGlobalPrefix`.** Nest mounts its not-found handler under the global prefix, so
+  with `setGlobalPrefix("api")` an unknown path such as `/nope` got Express's default HTML 404
+  instead of the envelope (FR-028). Business controllers therefore use `API_PREFIX` in their own
+  `@Controller` path. `/health`, `/ready` and `/docs` stay at the root.
+- **R11, migrating from the package directory.** `docker-entrypoint.sh` runs
+  `prisma migrate deploy` from inside `node_modules/@sta/infrastructure`, using that package's
+  own Prisma CLI, instead of passing `--config` from `/app`. `prisma.config.ts` uses paths
+  relative to the package (`prisma/schema.prisma`, `prisma/migrations`), so it is simplest to
+  run it from the package directory. Verified on 2026-12-03 with `docker compose up --build`:
+  the baseline migration applies, and a restart is a no-op.
+- **R2, `node --watch` is sufficient (no fallback needed).** Verified on 2026-12-03 (quickstart
+  §11, Windows 11): editing `packages/application/src/use-cases/check-readiness.ts` restarts both
+  api and worker, which log `app.ready` again within about 25 s. On Windows, `fs.watch` sends
+  duplicate events, so there are several extra restarts while the apps first start. They stop
+  once the apps settle, with no restarts while idle, and do not affect behaviour.

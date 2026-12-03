@@ -6,6 +6,9 @@ packages:
 #   - prisma / @prisma/engines: fetch the engines used by `prisma migrate`
 #   - @swc/core: verifies its native binary (dev runner, tests)
 allowBuilds:
+  # The workspace's own postinstall (prisma generate) is not needed in deployed images: the
+  # generated client is compiled into dist.
+  "@sta/infrastructure@file:packages/infrastructure": false
   "@prisma/engines": true
   "@scarf/scarf": false
   "@swc/core": true
