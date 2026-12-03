@@ -576,6 +576,51 @@ dev dependency `vitest` only.
   relative to the package (`prisma/schema.prisma`, `prisma/migrations`), so it is simplest to
   run it from the package directory. Verified on 2026-12-03 with `docker compose up --build`:
   the baseline migration applies, and a restart is a no-op.
+- **R4, dependency-cruiser details.** Each was found while building, and each is guarded by the
+  fixture tests:
+  - **Exclusions are anchored.** `exclude` is `^tooling/arch/fixtures/|^(packages|apps)/[^/]+/dist/`.
+    The planned unanchored `/dist/` also matched *resolved* npm targets such as
+    `…/vitest/dist/index.js`, so those edges were dropped and a violation like domain importing
+    `@nestjs/common` went unreported. Generated Prisma code is `doNotFollow` instead of excluded,
+    so edges into it are still checked.
+  - **Arch-only tsconfig.** `tsConfig` is `tooling/arch/tsconfig.arch.json`, which is
+    `tsconfig.base.json` plus the web app's `@/*` path. Without it, every web-internal import was
+    unresolved, so cycles in the web app went unchecked. `enhancedResolveOptions.alias` is
+    rejected by dependency-cruiser's config schema.
+  - **Type-only imports count** (`tsPreCompilationDeps: true`).
+  - **Test-file exception.** The test-file exception (`vitest`) is a second entry with the same
+    rule name, so one rule still has one fixture.
+  - **Bare `@sta/*` names.** For layers without a no-external rule (infrastructure, the apps),
+    unresolved bare `@sta/<forbidden>` names are matched too.
+  - **Safe regexes.** Regexes avoid nested quantifiers, which dependency-cruiser rejects as unsafe.
+- **US4, validate before loading the app.**
+  - **Lazy app loading.** `main.ts` (api and worker) validates the configuration through
+    `@sta/infrastructure/config`, then dynamically imports the app. For the api that is
+    `start-api.ts`; for the worker it is `bootstrap.ts`.
+  - **`@sta/infrastructure/config`** is a lightweight subpath export of the infrastructure
+    package (zod + Node built-ins).
+  - **Why:** with static imports, a bad configuration first loaded Nest, Prisma, ioredis and
+    pino. The api then took 5.5–15 s to exit 78 under full-suite load, against SC-006's 5 s.
+  - **Error output.** The config error is written with `fs.writeSync(2, …)`, because stderr
+    pipes are asynchronous on Windows and `process.exit(78)` could truncate them.
+- **R5/R6, request logging details.**
+  - **One record, built at finish.** The `http.request_completed` record is built once, when the
+    response finishes, with pino-http's `customSuccessObject` / `customErrorObject`. `customProps`
+    is not used: pino-http evaluates it at request start too and adds the result as child
+    bindings, which duplicates `statusCode`/`durationMs` keys with stale values.
+  - **No extra bindings.** `quietResLogger: true` with `quietReqLogger: false`, so neither `req`,
+    `res` nor `reqId` bindings are added.
+  - **`correlationId` from the response header.** The record takes `correlationId` from the
+    response header, because a response can finish outside the request's async context. A
+    body-parser error is raised from a socket callback, for example.
+- **R7, body-parser errors arrive wrapped.**
+  - **Unwrapping.** Nest's Express adapter wraps body-parser errors in an `HttpException`, with
+    the parser's raw message (which can quote the body). It keeps the original as `cause`, so the
+    filter looks through `cause` for the `type`.
+  - **Other body-parser types.** Other body-parser error types keep their 4xx status, as
+    `VALIDATION_ERROR`.
+  - **ZodError root path.** A root-level `ZodError` issue (e.g. unknown keys) has
+    `details[].path` `""`.
 - **R2, `node --watch` is sufficient (no fallback needed).** Verified on 2026-12-03 (quickstart
   §11, Windows 11): editing `packages/application/src/use-cases/check-readiness.ts` restarts both
   api and worker, which log `app.ready` again within about 25 s. On Windows, `fs.watch` sends

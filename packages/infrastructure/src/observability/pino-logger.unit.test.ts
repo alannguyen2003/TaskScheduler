@@ -57,4 +57,58 @@ describe("PinoLogger", () => {
 
     expect(typeof logger.raw.info).toBe("function");
   });
+
+  // T080 — every redaction path in contracts/logging.md (FR-026).
+  describe("redaction", () => {
+    const SECRET = "S3CRET";
+    const fields = {
+      req: {
+        headers: {
+          authorization: `Bearer ${SECRET}`,
+          cookie: `s=${SECRET}`,
+          "x-api-key": SECRET,
+          accept: "*/*",
+        },
+      },
+      user: { name: "ann", password: SECRET },
+      config: {
+        databaseUrl: `postgresql://app:${SECRET}@h/db`,
+        redisUrl: `redis://:${SECRET}@h`,
+        port: 3000,
+      },
+    };
+
+    it.each([
+      ["req.headers.authorization", (r: Fields) => r.req.headers.authorization],
+      ["req.headers.cookie", (r: Fields) => r.req.headers.cookie],
+      ['req.headers["x-api-key"]', (r: Fields) => r.req.headers["x-api-key"]],
+      ["*.password", (r: Fields) => r.user.password],
+      ["*.databaseUrl", (r: Fields) => r.config.databaseUrl],
+      ["*.redisUrl", (r: Fields) => r.config.redisUrl],
+    ])("renders %s as [REDACTED]", (_path, pick) => {
+      const { logger, records } = capture();
+
+      logger.info("redaction.check", fields);
+
+      expect(pick(records()[0] as unknown as Fields)).toBe("[REDACTED]");
+    });
+
+    it("keeps non-secret fields and leaks no secret anywhere, also through child loggers", () => {
+      const { logger, records } = capture();
+
+      logger.child({ scope: "child" }).info("redaction.check", fields);
+
+      const [record] = records() as unknown as Fields[];
+      expect(record?.req.headers.accept).toBe("*/*");
+      expect(record?.user.name).toBe("ann");
+      expect(record?.config.port).toBe(3000);
+      expect(JSON.stringify(record)).not.toContain(SECRET);
+    });
+  });
 });
+
+interface Fields {
+  req: { headers: Record<string, string> };
+  user: { name: string; password: string };
+  config: { databaseUrl: string; redisUrl: string; port: number };
+}

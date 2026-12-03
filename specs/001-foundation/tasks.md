@@ -504,12 +504,12 @@ fails, naming the file and rule; remove it → it passes ([quickstart.md §2](./
 
 ### Tests for User Story 3 ⚠️ write first, see them fail
 
-- [ ] T067 [P] [US3] Create one minimal violating tree per rule under `tooling/arch/fixtures/<rule-name>/`. Each tree mirrors repository paths (`packages/<layer>/src/x.ts`, `apps/<app>/src/x.ts`) and contains an `expected.json` of `{ "tool": "depcruise" | "eslint", "rule": "<rule-name>" }`. The 13 rules:
+- [X] T067 [P] [US3] Create one minimal violating tree per rule under `tooling/arch/fixtures/<rule-name>/`. Each tree mirrors repository paths (`packages/<layer>/src/x.ts`, `apps/<app>/src/x.ts`) and contains an `expected.json` of `{ "tool": "depcruise" | "eslint", "rule": "<rule-name>" }`. The 13 rules:
   - **Import rules**: `domain-no-external` (imports `zod` and `node:fs`), `domain-only-self` (imports `../../application/src/x`), `application-only-domain` (imports `../../infrastructure/src/x`), `application-no-external` (imports `@nestjs/common`), `infrastructure-no-apps` (imports `../../../apps/api/src/x`), `infrastructure-no-contracts` (imports `../../contracts/src/x`), `contracts-no-backend` (imports `../../domain/src/x`), `contracts-only-zod` (imports `pino`), `web-only-contracts` (`apps/web/src/x.ts` imports `../../../packages/domain/src/x`), `apps-not-web` (`apps/api/src/x.ts` imports `../../web/src/x`), `no-circular` (`a.ts` ↔ `b.ts` in `packages/domain/src`).
   - **Syntax rules**: `no-process-access` (`packages/domain/src/x.ts` reads `process.env.X`), `no-clock-read` (`packages/application/src/x.ts` calls `Date.now()` and `new Date()`, plus a non-violating `new Date(value)` line).
 
   The external-import fixtures deliberately import packages that are **not** resolvable from the fixture's location under pnpm's non-hoisted layout (e.g. `zod`, `@nestjs/common`, `pino`). This proves that unresolvable bare specifiers are caught (T069).
-- [ ] T068 [US3] Write failing tests in `tooling/arch/arch-rules.unit.test.ts`:
+- [X] T068 [US3] Write failing tests in `tooling/arch/arch-rules.unit.test.ts`:
   - for each fixture, run dependency-cruiser's `cruise()` API (with that fixture as `baseDir` and the repo's `.dependency-cruiser.cjs` rules) or ESLint's API (with `eslint.arch.config.mjs`), and assert **exactly** the expected rule is violated;
   - the real repository yields zero violations from both tools;
   - the set of rule names in `.dependency-cruiser.cjs` plus `eslint.arch.config.mjs` equals the set of fixture directory names;
@@ -517,7 +517,7 @@ fails, naming the file and rule; remove it → it passes ([quickstart.md §2](./
 
 ### Implementation for User Story 3
 
-- [ ] T069 [US3] Create `.dependency-cruiser.cjs` with the 11 import rules from [contracts/architecture-rules.md](./contracts/architecture-rules.md), all `severity: "error"`, with path regexes anchored at `^packages/<layer>/` or `^apps/<app>/`. Options:
+- [X] T069 [US3] Create `.dependency-cruiser.cjs` with the 11 import rules from [contracts/architecture-rules.md](./contracts/architecture-rules.md), all `severity: "error"`, with path regexes anchored at `^packages/<layer>/` or `^apps/<app>/`. Options:
   - `tsConfig: { fileName: "tsconfig.base.json" }`;
   - `enhancedResolveOptions: { conditionNames: ["@sta/source", "require", "import", "node", "default"] }`;
   - `preserveSymlinks: false`, `doNotFollow: { path: "node_modules" }`;
@@ -528,11 +528,11 @@ fails, naming the file and rule; remove it → it passes ([quickstart.md §2](./
   - `<layer>-only-…`: `to.path: "^(packages|apps)/"` with `to.pathNot` listing the allowed layers.
 
   Test files may additionally import `vitest` and the package's own `src/testing`.
-- [ ] T070 [US3] Create `eslint.arch.config.mjs`, scoped to `packages/domain/src/**` and `packages/application/src/**`:
+- [X] T070 [US3] Create `eslint.arch.config.mjs`, scoped to `packages/domain/src/**` and `packages/application/src/**`:
   - `no-restricted-globals` for `process`, with message prefix `[no-process-access]`;
   - `no-restricted-syntax` selectors `CallExpression[callee.object.name='Date'][callee.property.name='now']` and `NewExpression[callee.name='Date'][arguments.length=0]`, with message prefix `[no-clock-read]`;
   - `no-restricted-properties` for `performance.now`, with message prefix `[no-clock-read]`.
-- [ ] T071 [US3] Set the root script `lint:arch` = `depcruise packages apps tooling --config .dependency-cruiser.cjs && eslint --no-config-lookup -c eslint.arch.config.mjs packages/domain/src packages/application/src`. Run it on the repository and fix any real violation found, without weakening a rule.
+- [X] T071 [US3] Set the root script `lint:arch` = `depcruise packages apps tooling --config .dependency-cruiser.cjs && eslint --no-config-lookup -c eslint.arch.config.mjs packages/domain/src packages/application/src`. Run it on the repository and fix any real violation found, without weakening a rule.
 
 **Checkpoint**: `pnpm lint:arch` is green, and every rule is proven by a fixture.
 
@@ -549,13 +549,13 @@ and stderr names every bad variable ([quickstart.md §8](./quickstart.md)).
 
 ### Tests for User Story 4 ⚠️ write first, see them fail
 
-- [ ] T072 [P] [US4] Write failing tests in `packages/infrastructure/src/config/format-config-error.unit.test.ts` for `formatConfigError(service, error)`. It returns:
+- [X] T072 [P] [US4] Write failing tests in `packages/infrastructure/src/config/format-config-error.unit.test.ts` for `formatConfigError(service, error)`. It returns:
   - `record`: a single-line JSON with `level:"fatal"`, `event:"config.invalid"`, `service`, `issues` and `msg:"Invalid configuration"`;
   - `text`: the human block shown in data-model §1.
 
   The sentinel `S3CRET-SENTINEL` must not appear in either.
-- [ ] T073 [P] [US4] Write failing tests in `packages/infrastructure/src/config/env-example.unit.test.ts`. It parses the repository's `.env.example` (`KEY=` lines) and asserts that its keys equal the union of the `apiSchema` and `workerSchema` variable names plus the documented compose-only allow-list `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`. A key missing from either side fails, naming it.
-- [ ] T074 [P] [US4] Write failing spawned-process tests:
+- [X] T073 [P] [US4] Write failing tests in `packages/infrastructure/src/config/env-example.unit.test.ts`. It parses the repository's `.env.example` (`KEY=` lines) and asserts that its keys equal the union of the `apiSchema` and `workerSchema` variable names plus the documented compose-only allow-list `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`. A key missing from either side fails, naming it.
+- [X] T074 [P] [US4] Write failing spawned-process tests:
   - **`apps/api/test/config.e2e.test.ts`**:
     - spawn `node --import @swc-node/register/esm-register --conditions=@sta/source apps/api/src/main.ts` with `DATABASE_URL` empty, `SCHEDULER_ENGINE=kafka`, `PORT=abc` and `REDIS_URL=redis://u:S3CRET-SENTINEL@x`;
     - assert exit code 78 within 5 s;
@@ -563,14 +563,14 @@ and stderr names every bad variable ([quickstart.md §8](./quickstart.md)).
     - assert nothing listened on the port;
     - repeat for `apps/api/src/check-config.ts`.
   - **`apps/worker/test/config.e2e.test.ts`**: the same for `apps/worker/src/main.ts`, minus the port check.
-  - **Port already in use** (spec edge case), in `apps/api/test/config.e2e.test.ts`: occupy the port with a plain `net.Server`, then start the api with valid config. Expect exit 1 within 5 s and a stderr `app.listen_failed` fatal record whose `err` mentions `EADDRINUSE`.
+  - **Port already in use** (spec edge case), in `apps/api/test/config.e2e.test.ts`: occupy the port with a plain `net.Server`, then start the api with valid config. Expect exit 1 within 5 s of the listen attempt (measured from the `app.starting` record, which precedes `listen()`; boot time from TypeScript source is excluded) and an `app.listen_failed` fatal record whose `err` mentions `EADDRINUSE`. (Amended during implementation: the record is on **stdout**, like every log record, per contracts/logging.md; only the pre-logger `config.invalid` output goes to stderr.)
 
 ### Implementation for User Story 4
 
-- [ ] T075 [US4] Implement `formatConfigError` in `packages/infrastructure/src/config/format-config-error.ts` and export it.
-- [ ] T076 [US4] Update `apps/api/src/main.ts` and `apps/worker/src/main.ts`. Wrap `loadConfig` so that a `ConfigError` writes `record` and then `text` to stderr and calls `process.exit(78)` before any Nest object is created. Any other error is rethrown.
-- [ ] T077 [US4] Create `apps/api/src/check-config.ts`. It runs the same load-and-exit path as `main.ts` and exits 0 when valid. Extract the shared helper to `apps/api/src/config/load-or-exit.ts`, used by both. Include `check-config.ts` in the api build output.
-- [ ] T078 [US4] Update `apps/api/docker-entrypoint.sh` to run `node dist/check-config.js` **before** `prisma migrate deploy` (research R11). Verify with [quickstart.md §8](./quickstart.md) that `docker compose run --rm -e DATABASE_URL= … api` exits 78 with no Prisma error output.
+- [X] T075 [US4] Implement `formatConfigError` in `packages/infrastructure/src/config/format-config-error.ts` and export it.
+- [X] T076 [US4] Update `apps/api/src/main.ts` and `apps/worker/src/main.ts`. Wrap `loadConfig` so that a `ConfigError` writes `record` and then `text` to stderr and calls `process.exit(78)` before any Nest object is created. Any other error is rethrown.
+- [X] T077 [US4] Create `apps/api/src/check-config.ts`. It runs the same load-and-exit path as `main.ts` and exits 0 when valid. Extract the shared helper to `apps/api/src/config/load-or-exit.ts`, used by both. Include `check-config.ts` in the api build output.
+- [X] T078 [US4] Update `apps/api/docker-entrypoint.sh` to run `node dist/check-config.js` **before** `prisma migrate deploy` (research R11). Verify with [quickstart.md §8](./quickstart.md) that `docker compose run --rm -e DATABASE_URL= … api` exits 78 with no Prisma error output.
 
 **Checkpoint**: misconfiguration never yields a half-started service.
 
@@ -590,28 +590,28 @@ filter the logs by each id. You get every record for that request and no others
 
 ### Tests for User Story 5 ⚠️ write first, see them fail
 
-- [ ] T079 [P] [US5] Write failing e2e tests in `apps/api/test/correlation-logging.e2e.test.ts`, using `create-test-app` log capture:
+- [X] T079 [P] [US5] Write failing e2e tests in `apps/api/test/correlation-logging.e2e.test.ts`, using `create-test-app` log capture:
   - **AS1**: a valid `X-Correlation-Id: demo-123` → the response header is `demo-123`, and every captured record for the request has `correlationId: "demo-123"`.
   - **AS2**: no header → a UUID v7 in the header, equal to the records' id.
   - **AS3**: a header containing `\t` or 129 chars → replaced. The raw value appears in no record.
   - **AS4**: exactly one `http.request_completed` per request, with `method`, `path`, `statusCode` and `durationMs`. Include a 400 malformed-JSON request, which must still produce exactly one record.
   - **AS6**: `Authorization: Bearer S3CRET` and `Cookie: s=S3CRET` never appear unredacted.
   - **SC-008**: 20 concurrent requests with distinct ids → filtering by each id returns only that request's records.
-- [ ] T080 [P] [US5] Write failing unit tests:
+- [X] T080 [P] [US5] Write failing unit tests:
   - **`packages/infrastructure/src/config/redact-url.unit.test.ts`**:
     - `postgresql://app:pw@h:5432/db` → `postgresql://app:****@h:5432/db`;
     - no credentials → unchanged;
     - an invalid URL → `"[INVALID URL]"`.
   - **Extend `packages/infrastructure/src/observability/pino-logger.unit.test.ts`**: every redaction path in [contracts/logging.md](./contracts/logging.md) renders `"[REDACTED]"`.
-- [ ] T081 [P] [US5] Write failing tests in `apps/worker/src/bootstrap.unit.test.ts` (extending T054's file). Run `bootstrapWorker` with stub indicators and a captured `PinoLogger` stream, then trigger shutdown, and assert:
+- [X] T081 [P] [US5] Write failing tests in `apps/worker/src/bootstrap.unit.test.ts` (extending T054's file). Run `bootstrapWorker` with stub indicators and a captured `PinoLogger` stream, then trigger shutdown, and assert:
   - `app.starting`, `app.ready`, `app.shutdown_started` and `app.shutdown_completed` are emitted;
   - each has `service:"worker"` and a non-empty `correlationId`;
   - `app.starting` and `app.ready` share one id.
 
 ### Implementation for User Story 5
 
-- [ ] T082 [US5] Implement `redactUrl` in `packages/infrastructure/src/config/redact-url.ts`. Add the pino `redact` paths from [contracts/logging.md](./contracts/logging.md) to `PinoLogger` (`censor: "[REDACTED]"`). Use `redactUrl` wherever a startup log mentions a connection target.
-- [ ] T083 [US5] Implement `createRequestLogging(logger: PinoLogger)` in `apps/api/src/http/request-logging.ts`, using `pino-http` with `logger: logger.raw`. Settings:
+- [X] T082 [US5] Implement `redactUrl` in `packages/infrastructure/src/config/redact-url.ts`. Add the pino `redact` paths from [contracts/logging.md](./contracts/logging.md) to `PinoLogger` (`censor: "[REDACTED]"`). Use `redactUrl` wherever a startup log mentions a connection target.
+- [X] T083 [US5] Implement `createRequestLogging(logger: PinoLogger)` in `apps/api/src/http/request-logging.ts`, using `pino-http` with `logger: logger.raw`. Settings:
   - `autoLogging: true`;
   - `customLogLevel`: `error` for ≥ 500, otherwise `info`;
   - `customSuccessMessage` / `customErrorMessage` → `"request completed"`;
@@ -621,7 +621,7 @@ filter the logs by each id. You get every record for that request and no others
   - `genReqId` → the correlation id from the context.
 
   Register it in the reserved slot of `configureHttpApp`, **before** `express.json` (research R6). Remove any duplicate request logging.
-- [ ] T084 [US5] Update `apps/worker/src/bootstrap.ts` so that startup (`app.starting`, readiness probe, `app.ready`) runs in one `context.run(ids.next(), …)` scope and shutdown runs in its own scope. Every lifecycle event in [contracts/logging.md](./contracts/logging.md) must be emitted with the listed fields.
+- [X] T084 [US5] Update `apps/worker/src/bootstrap.ts` so that startup (`app.starting`, readiness probe, `app.ready`) runs in one `context.run(ids.next(), …)` scope and shutdown runs in its own scope. Every lifecycle event in [contracts/logging.md](./contracts/logging.md) must be emitted with the listed fields.
 
 **Checkpoint**: logs alone are enough to trace any request.
 
@@ -640,7 +640,7 @@ return the envelope, with the body id equal to the header id, and the next reque
 
 ### Tests for User Story 6 ⚠️ write first, see them fail
 
-- [ ] T085 [P] [US6] Extend `apps/api/src/http/all-exceptions.filter.unit.test.ts` with failing cases:
+- [X] T085 [P] [US6] Extend `apps/api/src/http/all-exceptions.filter.unit.test.ts` with failing cases:
   - `NotFoundException` → 404 `NOT_FOUND` with message `Route <METHOD> <path> not found`;
   - a body-parser error `{ type: "entity.parse.failed" }` → 400 `VALIDATION_ERROR`, `"Request body is not valid JSON"`;
   - `{ type: "entity.too.large" }` → 413 `PAYLOAD_TOO_LARGE`;
@@ -648,23 +648,23 @@ return the envelope, with the body id equal to the header id, and the next reque
   - a `DomainError` whose code is in an injected status map → that status and the error's own code/message/details;
   - an unmapped `DomainError` → 500 `INTERNAL_ERROR` plus an `http.unmapped_domain_error` warn log with `code`;
   - another `HttpException` 4xx → its status with `VALIDATION_ERROR`; 5xx → its status with `INTERNAL_ERROR`.
-- [ ] T086 [P] [US6] Write failing tests in `apps/api/src/http/zod-validation.pipe.unit.test.ts`. `new ZodValidationPipe(schema).transform(value)` returns the parsed value, and throws a `ZodError` on invalid input; the filter maps that `ZodError`.
-- [ ] T087 [P] [US6] Write failing e2e tests in `apps/api/test/error-envelope.e2e.test.ts`. Use `create-test-app` with a test-only `ThrowingController` at `GET /api/__test__/boom` (registered only in this test file) and `HTTP_BODY_LIMIT_KB=1`. Every case asserts the body parses with `ErrorEnvelopeSchema` and `error.correlationId` equals the `X-Correlation-Id` header (SC-003):
+- [X] T086 [P] [US6] Write failing tests in `apps/api/src/http/zod-validation.pipe.unit.test.ts`. `new ZodValidationPipe(schema).transform(value)` returns the parsed value, and throws a `ZodError` on invalid input; the filter maps that `ZodError`.
+- [X] T087 [P] [US6] Write failing e2e tests in `apps/api/test/error-envelope.e2e.test.ts`. Use `create-test-app` with a test-only `ThrowingController` at `GET /api/__test__/boom` (registered only in this test file) and `HTTP_BODY_LIMIT_KB=1`. Every case asserts the body parses with `ErrorEnvelopeSchema` and `error.correlationId` equals the `X-Correlation-Id` header (SC-003):
   - `GET /nope` → 404 `NOT_FOUND`;
   - `POST /health` → 404 `NOT_FOUND` (unsupported method);
   - `POST /nope` with body `{bad` → 400 `VALIDATION_ERROR`;
   - a 2 KB JSON body → 413 `PAYLOAD_TOO_LARGE`;
   - `GET /api/__test__/boom` → 500 `INTERNAL_ERROR` with a generic message; the body has no `stack` or `Error` text; the log has `http.unhandled_error` with `err.stack` and the request's correlation id;
   - the next `GET /health` → 200 (SC-007).
-- [ ] T088 [P] [US6] Write failing tests in `packages/infrastructure/src/lifecycle/process-handlers.unit.test.ts` for `installProcessHandlers({ processLike, logger, shutdown })`. Using an `EventEmitter` as `processLike`:
+- [X] T088 [P] [US6] Write failing tests in `packages/infrastructure/src/lifecycle/process-handlers.unit.test.ts` for `installProcessHandlers({ processLike, logger, shutdown })`. Using an `EventEmitter` as `processLike`:
   - `unhandledRejection` → `process.unhandled_rejection` fatal log with `err`, then `shutdown("unhandledRejection", 1)`;
   - `uncaughtException` → `process.uncaught_exception`, likewise.
 
 ### Implementation for User Story 6
 
-- [ ] T089 [US6] Extend `apps/api/src/http/all-exceptions.filter.ts` with the mappings from research R7, in its stated order, to make T085 and T087 pass. Inject `DOMAIN_ERROR_STATUS` as a provider, so later features add entries without touching the filter.
-- [ ] T090 [US6] Implement `ZodValidationPipe` in `apps/api/src/http/zod-validation.pipe.ts`. It is exported for use by feature 002 controllers; no route uses it in 001.
-- [ ] T091 [US6] Implement `installProcessHandlers` in `packages/infrastructure/src/lifecycle/process-handlers.ts` and export it. Call it in `apps/api/src/main.ts` and `apps/worker/src/bootstrap.ts`, wired to each app's graceful shutdown with exit code 1. Extend `createGracefulShutdown` (T058) to accept an exit-code override if it doesn't already.
+- [X] T089 [US6] Extend `apps/api/src/http/all-exceptions.filter.ts` with the mappings from research R7, in its stated order, to make T085 and T087 pass. Inject `DOMAIN_ERROR_STATUS` as a provider, so later features add entries without touching the filter.
+- [X] T090 [US6] Implement `ZodValidationPipe` in `apps/api/src/http/zod-validation.pipe.ts`. It is exported for use by feature 002 controllers; no route uses it in 001.
+- [X] T091 [US6] Implement `installProcessHandlers` in `packages/infrastructure/src/lifecycle/process-handlers.ts` and export it. Call it in `apps/api/src/main.ts` and `apps/worker/src/bootstrap.ts`, wired to each app's graceful shutdown with exit code 1. Extend `createGracefulShutdown` (T058) to accept an exit-code override if it doesn't already.
 
 **Checkpoint**: all six stories pass independently, and `pnpm test` is fully green.
 
@@ -672,7 +672,7 @@ return the envelope, with the body id equal to the header id, and the next reque
 
 ## Phase 9: Polish & Cross-Cutting Concerns
 
-- [ ] T092 Rewrite `README.md` (FR-033, research R17):
+- [X] T092 Rewrite `README.md` (FR-033, research R17):
   - **Encoding**: convert it from UTF-16 LE/CRLF to UTF-8/LF, **preserving all existing content, including the user's uncommitted edits**.
   - **Getting started**: prerequisites (Docker; Node 22 with `corepack enable`); `cp .env.example .env`; full-stack start; the infra-only start with `pnpm dev`; the engine switch.
   - **Reference**: the quality-gate commands (from [contracts/developer-commands.md](./contracts/developer-commands.md)) and the dev URLs table (API, Swagger `/docs`, web, Mailpit).
@@ -680,16 +680,16 @@ return the envelope, with the body id equal to the header id, and the next reque
   - **API collection**: how to open `api-collection/` in Bruno and select the `local` environment.
 
   Show the diff to the user before committing.
-- [ ] T093 [P] Update the Commands section of `CLAUDE.md` to match [contracts/developer-commands.md](./contracts/developer-commands.md): add `pnpm build`, `pnpm format`, `pnpm db:migrate:dev`; keep the existing lines. Update `docs/architecture.md` §1 "Repository layout" to list `tooling/arch/` (architecture-rule fixtures).
-- [ ] T094 [P] Run three audit greps:
+- [X] T093 [P] Update the Commands section of `CLAUDE.md` to match [contracts/developer-commands.md](./contracts/developer-commands.md): add `pnpm build`, `pnpm format`, `pnpm db:migrate:dev`; keep the existing lines. Update `docs/architecture.md` §1 "Repository layout" to list `tooling/arch/` (architecture-rule fixtures).
+- [X] T094 [P] Run three audit greps:
   - `process.env` occurs only in the files allowed by the global rules;
   - there is no `any`, and no `@ts-expect-error` without a description;
   - no secret-looking literal exists outside `.env.example` (dev-only values).
 
   Fix any finding.
-- [ ] T095 Confirm the pino-http slot reserved in T038 is filled exactly once (by T083), and that the order in `configure-http-app.ts` is correlation → request logging → `express.json`. Remove the placeholder comment.
-- [ ] T096 Run the full Definition-of-Done gate: `pnpm lint && pnpm lint:arch && pnpm typecheck && pnpm test`. Every Vitest project must be green, and there must be at least one passing test in each workspace (FR-004, SC-009). First **remove `passWithNoTests`** from `vitest.config.ts` (T012), and confirm that each project (`unit`, `web`, `contract`, `integration`, `e2e`) reports at least one executed test, so a mis-globbed project cannot pass silently. Fix failures without weakening tests or rules.
-- [ ] T097 Run [quickstart.md](./quickstart.md) §1–§11 end to end on a clean checkout, once with `SCHEDULER_ENGINE=bullmq` and once with `db`. Record the pass/fail result of each step in `specs/001-foundation/checklists/quickstart-run.md`, as evidence for feature 006. Also record the measured wall-clock time from a fresh clone to all six services healthy, excluding image and package download (SC-001 target: under 10 minutes).
+- [X] T095 Confirm the pino-http slot reserved in T038 is filled exactly once (by T083), and that the order in `configure-http-app.ts` is correlation → request logging → `express.json`. Remove the placeholder comment.
+- [X] T096 Run the full Definition-of-Done gate: `pnpm lint && pnpm lint:arch && pnpm typecheck && pnpm test`. Every Vitest project must be green, and there must be at least one passing test in each workspace (FR-004, SC-009). First **remove `passWithNoTests`** from `vitest.config.ts` (T012), and confirm that each project (`unit`, `web`, `contract`, `integration`, `e2e`) reports at least one executed test, so a mis-globbed project cannot pass silently. Fix failures without weakening tests or rules.
+- [X] T097 Run [quickstart.md](./quickstart.md) §1–§11 end to end on a clean checkout, once with `SCHEDULER_ENGINE=bullmq` and once with `db`. Record the pass/fail result of each step in `specs/001-foundation/checklists/quickstart-run.md`, as evidence for feature 006. Also record the measured wall-clock time from a fresh clone to all six services healthy, excluding image and package download (SC-001 target: under 10 minutes).
 
 ---
 

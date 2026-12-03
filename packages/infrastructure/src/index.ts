@@ -1,4 +1,6 @@
 export { ConfigError, loadConfig, type ConfigIssue } from "./config/load-config.js";
+export { formatConfigError, type FormattedConfigError } from "./config/format-config-error.js";
+export { connectionTargets, redactUrl } from "./config/redact-url.js";
 export {
   apiSchema,
   workerSchema,
@@ -24,3 +26,4 @@ export {
   type GracefulShutdownOptions,
   type Shutdown,
 } from "./lifecycle/graceful-shutdown.js";
+export { installProcessHandlers, type ProcessHandlerOptions } from "./lifecycle/process-handlers.js";

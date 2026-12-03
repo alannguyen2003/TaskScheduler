@@ -34,8 +34,11 @@ docker compose up -d postgres redis mailpit      # infra only
 pnpm dev                                         # api + worker + web, watch mode
 docker compose up --build                        # full stack (SCHEDULER_ENGINE=db to switch engine)
 pnpm db:migrate && pnpm db:seed
+pnpm db:migrate:dev                              # author a new migration (dev only)
 pnpm lint && pnpm lint:arch && pnpm typecheck
 pnpm test        # or test:unit | test:contract | test:integration | test:e2e
+pnpm build                                       # every package and app, dependency order
+pnpm format                                      # Prettier write
 ```
 
 Dev URLs: API `:3000`, Swagger `/docs`, web `:5173`, Mailpit `:8025`.

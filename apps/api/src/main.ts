@@ -1,43 +1,16 @@
 // Composition root entry point. The only api module (with check-config.ts) that reads process.env.
 import "reflect-metadata";
 import { readFileSync } from "node:fs";
-import { NestFactory } from "@nestjs/core";
-import type { NestExpressApplication } from "@nestjs/platform-express";
-import { CLOCK, LOGGER, type Clock, type Logger } from "@sta/application";
-import { apiSchema, loadConfig } from "@sta/infrastructure";
-import { AppModule } from "./app.module.js";
-import { NestLoggerAdapter } from "./composition/nest-logger.adapter.js";
-import { configureHttpApp } from "./http/configure-http-app.js";
-import { installApiShutdown } from "./lifecycle/install-api-shutdown.js";
+import { apiSchema } from "@sta/infrastructure/config";
+import { loadConfigOrExit } from "./config/load-or-exit.js";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   version: string;
 };
 
-const config = loadConfig(apiSchema, process.env);
+// Exits 78 on invalid configuration (US4). Validation runs before Nest and the app modules are
+// even loaded, so failing fast stays fast.
+const config = loadConfigOrExit("api", apiSchema, process.env);
 
-const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
-  bodyParser: false,
-  bufferLogs: true,
-});
-app.useLogger(app.get(NestLoggerAdapter));
-configureHttpApp(app, config);
-
-const logger = app.get<Logger>(LOGGER);
-logger.info("app.starting", { engine: config.schedulerEngine, nodeEnv: config.nodeEnv, version });
-
-try {
-  await app.listen(config.port);
-} catch (err) {
-  logger.fatal("app.listen_failed", { err, port: config.port });
-  process.exit(1);
-}
-logger.info("app.ready", { port: config.port });
-
-installApiShutdown(app, {
-  logger,
-  clock: app.get<Clock>(CLOCK),
-  graceMs: config.shutdownGraceMs,
-  exit: (code) => process.exit(code),
-  processLike: process,
-});
+const { startApi } = await import("./start-api.js");
+await startApi(config, version);

@@ -11,7 +11,13 @@ import {
   type IdGenerator,
   type Logger,
 } from "@sta/application";
-import { createGracefulShutdown, type Shutdown, type WorkerConfig } from "@sta/infrastructure";
+import {
+  connectionTargets,
+  createGracefulShutdown,
+  installProcessHandlers,
+  type Shutdown,
+  type WorkerConfig,
+} from "@sta/infrastructure";
 import { NestLoggerAdapter } from "./composition/nest-logger.adapter.js";
 import { Heartbeat, type HeartbeatWriter } from "./lifecycle/heartbeat.js";
 import { WorkerModule } from "./worker.module.js";
@@ -22,7 +28,12 @@ export interface WorkerInfo {
 
 /** Process-level collaborators; `process` in production, fakes in tests. */
 export interface WorkerDeps {
-  readonly processLike: { on(event: "SIGTERM" | "SIGINT", listener: () => void): unknown };
+  readonly processLike: {
+    on(
+      event: "SIGTERM" | "SIGINT" | "unhandledRejection" | "uncaughtException",
+      listener: (error: unknown) => void,
+    ): unknown;
+  };
   readonly exit: (code: number) => void;
   readonly heartbeatWriter?: HeartbeatWriter;
 }
@@ -65,6 +76,7 @@ export async function startWorker(
       engine: config.schedulerEngine,
       nodeEnv: config.nodeEnv,
       version: info.version,
+      ...connectionTargets(config),
     });
     // Report, never block: the worker starts even if dependencies are still coming up.
     const result = await readiness.execute();
@@ -88,5 +100,7 @@ export async function startWorker(
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     deps.processLike.on(signal, () => void shutdown(signal));
   }
+  // Anything that escapes every handler: fatal log, graceful shutdown, exit 1 (research R7).
+  installProcessHandlers({ processLike: deps.processLike, logger, shutdown });
   return { shutdown };
 }

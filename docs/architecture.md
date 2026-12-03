@@ -56,6 +56,9 @@ apps/
   api/              NestJS HTTP: controllers, presenters, exception filter, health; composition root
   worker/           NestJS application context: engine + executors; composition root
   web/              Vite + React dashboard
+tooling/
+  arch/             architecture-rule fixtures (one per rule) + the test proving each rule fires
+api-collection/     Bruno API collection (every endpoint)
 specs/              Spec Kit features (NNN-name/)
 docs/               reference notes
 ```

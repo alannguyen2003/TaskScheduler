@@ -2,14 +2,25 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import {
   CORRELATION_CONTEXT,
   ID_GENERATOR,
+  LOGGER,
   type CorrelationContext,
   type IdGenerator,
 } from "@sta/application";
-import type { ApiConfig } from "@sta/infrastructure";
+import { PinoLogger, type ApiConfig } from "@sta/infrastructure";
 import express from "express";
 import { AllExceptionsFilter } from "./all-exceptions.filter.js";
 import { createCorrelationMiddleware, createCorrelationRebind } from "./correlation.middleware.js";
 import { setupOpenApi } from "./openapi.js";
+import { createRequestLogging } from "./request-logging.js";
+
+/** pino-http writes through the same pino instance as the `Logger` port (one stream, one format). */
+function requestLogger(app: NestExpressApplication): PinoLogger {
+  const logger = app.get<unknown>(LOGGER);
+  if (!(logger instanceof PinoLogger)) {
+    throw new Error("Request logging needs the LOGGER provider to be a PinoLogger");
+  }
+  return logger;
+}
 
 /**
  * The HTTP pipeline, shared by `main.ts` and the e2e harness so tests exercise the real order
@@ -20,7 +31,7 @@ export function configureHttpApp(app: NestExpressApplication, config: ApiConfig)
   const ids = app.get<IdGenerator>(ID_GENERATOR);
 
   app.use(createCorrelationMiddleware(context, ids));
-  // Request logging (pino-http) is registered here, before the body parser (T083).
+  app.use(createRequestLogging(requestLogger(app)));
   app.use(express.json({ limit: `${config.httpBodyLimitKb}kb` }));
   app.use(createCorrelationRebind(context));
 

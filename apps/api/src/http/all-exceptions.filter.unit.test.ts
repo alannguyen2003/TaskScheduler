@@ -1,4 +1,11 @@
-import type { ArgumentsHost } from "@nestjs/common";
+import {
+  BadGatewayException,
+  BadRequestException,
+  NotFoundException,
+  type ArgumentsHost,
+} from "@nestjs/common";
+import { DomainError } from "@sta/domain";
+import { z } from "zod";
 import { InMemoryLogger } from "@sta/application/testing";
 import { ErrorEnvelopeSchema } from "@sta/contracts";
 import { AlsCorrelationContext } from "@sta/infrastructure";
@@ -95,5 +102,147 @@ describe("AllExceptionsFilter (core)", () => {
 
       expect(ErrorEnvelopeSchema.safeParse(res.body).success).toBe(true);
     }
+  });
+});
+
+// T085 — the full mapping, in research R7's order (US6, FR-028–FR-030).
+class ScheduleMissingError extends DomainError {
+  readonly code = "NOT_FOUND";
+}
+class UnmappedRuleError extends DomainError {
+  readonly code = "SOME_RULE_BROKEN";
+}
+
+/** Runs the filter on `error` inside a correlation scope and returns status + parsed envelope. */
+function mapped(
+  error: unknown,
+  statusMap: Readonly<Record<string, number>> = {},
+  method = "GET",
+  path = "/thing",
+) {
+  const { filter, context, logger } = setup(statusMap);
+  const { res, host } = fakeHttp(method, path);
+  context.run("corr-map", () => filter.catch(error, host));
+  const envelope = ErrorEnvelopeSchema.parse(res.body);
+  return { status: res.statusCode, error: envelope.error, logger };
+}
+
+describe("AllExceptionsFilter (mapping, T085)", () => {
+  it("maps an unmatched route (NotFoundException) to 404 NOT_FOUND naming method and path", () => {
+    const { status, error } = mapped(new NotFoundException("Cannot GET /nope"), {}, "GET", "/nope");
+
+    expect(status).toBe(404);
+    expect(error).toMatchObject({ code: "NOT_FOUND", message: "Route GET /nope not found" });
+  });
+
+  it("maps a malformed JSON body to 400 VALIDATION_ERROR", () => {
+    const parseError = Object.assign(new SyntaxError("Unexpected token b"), {
+      type: "entity.parse.failed",
+      status: 400,
+    });
+    const { status, error } = mapped(parseError, {}, "POST", "/nope");
+
+    expect(status).toBe(400);
+    expect(error).toMatchObject({ code: "VALIDATION_ERROR", message: "Request body is not valid JSON" });
+    expect(JSON.stringify(error)).not.toContain("Unexpected token");
+  });
+
+  it("maps an oversized body to 413 PAYLOAD_TOO_LARGE", () => {
+    const tooLarge = Object.assign(new Error("request entity too large"), {
+      type: "entity.too.large",
+      status: 413,
+    });
+    const { status, error } = mapped(tooLarge, {}, "POST", "/nope");
+
+    expect(status).toBe(413);
+    expect(error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  it("maps a ZodError to 400 VALIDATION_ERROR with one detail per issue (dotted paths, [n] indices)", () => {
+    const schema = z.strictObject({
+      name: z.string().min(1, "Name is required"),
+      payload: z.strictObject({ to: z.array(z.email("Invalid email")) }),
+    });
+    const result = schema.safeParse({ name: "", payload: { to: ["ok@example.com", "not-an-email"] } });
+    expect(result.success).toBe(false);
+
+    const { status, error } = mapped(result.error);
+
+    expect(status).toBe(400);
+    expect(error.code).toBe("VALIDATION_ERROR");
+    expect(error.details).toEqual([
+      { path: "name", message: "Name is required" },
+      { path: "payload.to[1]", message: "Invalid email" },
+    ]);
+  });
+
+  it("maps a DomainError whose code is in the status map to that status, with its own code, message and details", () => {
+    const domainError = new ScheduleMissingError("Schedule 42 was not found", {
+      details: [{ path: "id", message: "unknown" }],
+    });
+    const { status, error } = mapped(domainError, { NOT_FOUND: 404 });
+
+    expect(status).toBe(404);
+    expect(error).toEqual({
+      code: "NOT_FOUND",
+      message: "Schedule 42 was not found",
+      details: [{ path: "id", message: "unknown" }],
+      correlationId: "corr-map",
+    });
+  });
+
+  it("maps an unmapped DomainError to 500 INTERNAL_ERROR and warns http.unmapped_domain_error", () => {
+    const { status, error, logger } = mapped(new UnmappedRuleError("internal rule detail"));
+
+    expect(status).toBe(500);
+    expect(error).toMatchObject({ code: "INTERNAL_ERROR", message: "An unexpected error occurred" });
+    expect(JSON.stringify(error)).not.toContain("internal rule detail");
+    const [warning] = logger.byEvent("http.unmapped_domain_error");
+    expect(warning?.level).toBe("warn");
+    expect(warning?.fields).toMatchObject({ code: "SOME_RULE_BROKEN" });
+  });
+
+  it("maps another 4xx HttpException to its status with VALIDATION_ERROR", () => {
+    const { status, error } = mapped(new BadRequestException("Missing query parameter"));
+
+    expect(status).toBe(400);
+    expect(error).toMatchObject({ code: "VALIDATION_ERROR", message: "Missing query parameter" });
+  });
+
+  it("maps a 5xx HttpException to its status with INTERNAL_ERROR and a generic message", () => {
+    const { status, error, logger } = mapped(new BadGatewayException("upstream secret"));
+
+    expect(status).toBe(502);
+    expect(error).toMatchObject({ code: "INTERNAL_ERROR", message: "An unexpected error occurred" });
+    expect(JSON.stringify(error)).not.toContain("upstream secret");
+    expect(logger.byEvent("http.unhandled_error")).toHaveLength(1);
+  });
+});
+
+describe("AllExceptionsFilter (other body-parser rejections)", () => {
+  it("keeps the 4xx status of other body-parser errors, as VALIDATION_ERROR", () => {
+    const unsupported = Object.assign(new Error('unsupported charset "UTF-7"'), {
+      type: "charset.unsupported",
+      status: 415,
+    });
+    const { status, error } = mapped(unsupported, {}, "POST", "/nope");
+
+    expect(status).toBe(415);
+    expect(error).toMatchObject({ code: "VALIDATION_ERROR", message: "Request body could not be read" });
+  });
+});
+
+describe("AllExceptionsFilter (body-parser errors wrapped by Nest's Express adapter)", () => {
+  it("unwraps the HttpException's cause and never echoes the parser's message", () => {
+    const parseError = Object.assign(new SyntaxError("Unexpected token b in JSON: {bad"), {
+      type: "entity.parse.failed",
+      status: 400,
+    });
+    const wrapped = new BadRequestException(parseError.message, { cause: parseError });
+    const { status, error } = mapped(wrapped, {}, "POST", "/nope");
+
+    expect(status).toBe(400);
+    expect(error.message).toBe("Request body is not valid JSON");
+    expect(JSON.stringify(error)).not.toContain("{bad");
   });
 });

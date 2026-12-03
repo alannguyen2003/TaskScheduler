@@ -32,8 +32,6 @@ const nodeProject = (
 
 export default defineConfig({
   test: {
-    // Removed in T096 once every project has tests (analysis M5).
-    passWithNoTests: true,
     projects: [
       nodeProject("unit", ["**/*.unit.test.ts"]),
       nodeProject("contract", ["**/*.contract.test.ts"]),

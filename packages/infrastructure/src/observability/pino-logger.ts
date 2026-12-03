@@ -25,6 +25,16 @@ function prettyDestination(): DestinationStream | undefined {
   }
 }
 
+/** Replaced with "[REDACTED]" wherever they appear (contracts/logging.md, FR-026). */
+export const REDACT_PATHS = [
+  "req.headers.authorization",
+  "req.headers.cookie",
+  'req.headers["x-api-key"]',
+  "*.password",
+  "*.databaseUrl",
+  "*.redisUrl",
+];
+
 function createPino(options: PinoLoggerOptions): Pino {
   const destination =
     options.destination ??
@@ -37,6 +47,7 @@ function createPino(options: PinoLoggerOptions): Pino {
       base: { service: options.service },
       timestamp: pino.stdTimeFunctions.isoTime,
       messageKey: "msg",
+      redact: { paths: REDACT_PATHS, censor: "[REDACTED]" },
       formatters: { level: (label) => ({ level: label }) },
       mixin: () => {
         const correlationId = getCorrelationId?.();
