@@ -147,12 +147,12 @@ Entities expose behaviour, not setters. Time is always passed in (`run.start(now
 stateDiagram-v2
   [*] --> pending
   pending --> running: start
-  pending --> cancelled: cancel / pause / overlap skip / misfire skip
+  pending --> cancelled: cancel / late cron resume (PAUSED) / overlap skip / misfire skip
   running --> success: succeed
   running --> retrying: retryable failure, attempts left
   running --> failed: permanent failure or attempts exhausted
   retrying --> running: start (next attempt)
-  retrying --> cancelled: cancel / pause
+  retrying --> cancelled: cancel
   success --> [*]
   failed --> [*]
   cancelled --> [*]
@@ -197,9 +197,10 @@ Any other transition throws `InvalidStateTransition` (→ HTTP 409).
 
 | Port | Adapter(s) in `infrastructure` |
 |---|---|
-| `ScheduleRepository`, `TaskRunRepository`, `RunAttemptRepository` | Prisma; in-memory (tests) |
+| `ScheduleRepository` (aggregate: schedule + open runs, one transaction per write), `ScheduleQueries` (read models); `TaskRunRepository`, `RunAttemptRepository` (execution, 003) | Prisma; in-memory (tests) |
 | `UploadedFileRepository`, `ImportedRecordRepository` | Prisma; in-memory (tests) |
-| `UnitOfWork` | Prisma interactive transaction; in-memory |
+| `UnitOfWork` | deferred: added only if a feature needs cross-aggregate transactions (`specs/002-schedule-api`, research R6) |
+| `Hasher` | `node:crypto` SHA-256 (idempotency request fingerprint) |
 | `SchedulerPort` | `BullMqScheduler`, `DbPollingScheduler` |
 | `TaskExecutorRegistry` | built in the composition root from the four executors |
 | `CronCalculator` | `cron-parser` |
@@ -256,7 +257,7 @@ interface ScheduledDelivery { runId: string; attempt: number; dueAt: Date; corre
 
 interface SchedulerPort {
   // producer side — used by api and worker
-  scheduleRun(d: ScheduledDelivery): Promise<void>;   // idempotent per (runId, attempt)
+  scheduleRun(d: ScheduledDelivery): Promise<void>;   // upsert per (runId, attempt): same dueAt → no-op, new dueAt → replaces
   unscheduleRun(runId: string): Promise<void>;        // best effort; ignores in-flight
   // consumer side — used by worker only
   start(onDue: (d: ScheduledDelivery) => Promise<void>): Promise<void>;
@@ -265,12 +266,17 @@ interface SchedulerPort {
 }
 ```
 
+The producer half (`scheduleRun`, `unscheduleRun`) ships in 002, with obligations in
+`specs/002-schedule-api/contracts/scheduler-port.md`. The consumer half ships in 003. The
+replace semantics exist because resuming a paused schedule may hand off a held run again
+with a new due time.
+
 The engine guarantees **at-least-once, on-time delivery**. Exactly-once *execution* comes from the domain guard (§7, step 2), so both engines can be simple.
 
 ### BullMQ adapter
 
 - Queue `task-runs`. `scheduleRun` → `queue.add('run', delivery, { jobId: \`${runId}_${attempt}\`, delay: max(0, dueAt − now), attempts: 1, removeOnComplete: true, removeOnFail: 1000 })`.
-  - A fixed `jobId` makes re-scheduling the same attempt a no-op. Each attempt gets its own id because a completed job with the same id would block re-adding. Custom ids avoid `:`.
+  - A fixed `jobId` makes re-scheduling the same attempt with the same `dueAt` a no-op. A different `dueAt` must replace the job (remove and re-add, or change its delay). The design is settled in 003. Each attempt gets its own id because a completed job with the same id would block re-adding. Custom ids avoid `:`.
 - `unscheduleRun` → remove delayed/waiting jobs for the run.
 - Consumer: `new Worker('task-runs', job => onDue(job.data), { concurrency: WORKER_CONCURRENCY })`. Stalled jobs are re-delivered by BullMQ; the domain guard absorbs duplicates.
 - `stop` → `worker.close()`; `health` → Redis `PING`.
@@ -278,7 +284,7 @@ The engine guarantees **at-least-once, on-time delivery**. Exactly-once *executi
 
 ### DB-polling adapter (self-built)
 
-- `scheduleRun` → `INSERT INTO scheduler_jobs … ON CONFLICT (run_id, attempt_no) DO NOTHING`.
+- `scheduleRun` → `INSERT INTO scheduler_jobs … ON CONFLICT (run_id, attempt_no) DO UPDATE SET due_at = EXCLUDED.due_at` (replace semantics; an in-flight locked row is left alone).
 - `unscheduleRun` → delete unlocked rows for the run.
 - Consumer loop every `DB_POLL_INTERVAL_MS`, capped by free concurrency slots:
 
@@ -309,7 +315,9 @@ RETURNING j.*;
 1. Delivers at or after `dueAt`, within tolerance (BullMQ ~100 ms, DB ~poll interval).
 2. Never delivers before `dueAt`.
 3. `scheduleRun` twice for the same `(runId, attempt)` → one delivery.
-4. `unscheduleRun` before due → no delivery.
+   With a different `dueAt`, the delivery happens at the new time only.
+4. `unscheduleRun` before due → no delivery. A later `scheduleRun` for the run makes it
+   deliverable again.
 5. Two consumers → each delivery handled by exactly one consumer under normal operation.
 6. A consumer crash mid-delivery → re-delivery after lease/stall timeout.
 7. `stop()` waits for in-flight deliveries.
@@ -323,7 +331,7 @@ RETURNING j.*;
 
 1. Controller parses the body with the `contracts` schema (400 on failure) and maps it to use-case input.
 2. `PushSchedule`/`CreateSchedule`: if an idempotency key exists → same `payload_hash` returns the existing schedule; different hash → `IdempotencyConflict` (409).
-3. `UnitOfWork`: insert the schedule and its first run (`scheduledAt` = `scheduleAt` or the cron's next fire after now).
+3. `ScheduleRepository.insert` (one transaction): insert the schedule and its first run (`scheduledAt` = `scheduleAt` or the cron's next fire after now).
 4. After commit → `scheduler.scheduleRun({ runId, attempt: 1, dueAt })`. If this call fails, the run is still `pending` in the DB and `ResyncScheduler` will submit it later (eventual consistency, no lost tasks).
 5. Response `201` (create) / `202` (push); replays return `200` with header `Idempotent-Replayed: true`.
 
@@ -348,8 +356,18 @@ RETURNING j.*;
 ### Cancel / pause / resume
 
 - **Cancel** (`active`|`paused` → `cancelled`): cancel `pending`/`retrying` runs, `unscheduleRun`. A `running` run finishes normally.
-- **Pause** (`active` → `paused`): cancel `pending`/`retrying` runs (reason `PAUSED`), `unscheduleRun`.
-- **Resume** (`paused` → `active`): cron → `MaterializeNextRun` from now. One-off → a new run at `scheduleAt` if still in the future, otherwise apply the misfire policy.
+- **Pause** (`active` → `paused`): `pending`/`retrying` runs are *held*: their status is
+  unchanged, and `unscheduleRun` withdraws them. A delivery that still arrives is a no-op,
+  because the schedule is not `active`.
+- **Resume** (`paused` → `active`), for each held run:
+  - time still ahead → `scheduleRun` again with the same `dueAt`;
+  - one-off, time passed → due now (same run, `scheduledAt` unchanged);
+  - cron `pending` run, time passed → cancel it (reason `PAUSED`) and create the next
+    occurrence after now, in one transaction.
+
+  This was decided in `specs/002-schedule-api` (clarification 2026-12-04). It respects
+  `UNIQUE(scheduleId, scheduledAt)`, which a cancel-on-pause design would violate on an early
+  resume.
 
 ### Recovery, resync and misfire (worker, periodic)
 

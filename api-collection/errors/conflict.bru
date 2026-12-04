@@ -1,0 +1,33 @@
+meta {
+  name: Idempotency key reused for a different request
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/schedules/push
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "idempotencyKey": "{{pushKey}}",
+    "source": "erp",
+    "type": "EMAIL",
+    "payload": { "to": ["billing@example.test"], "subject": "Different", "body": "x" },
+    "scheduleAt": "2099-01-01T04:00:00.000Z"
+  }
+}
+
+docs {
+  Run schedules/push first. The same key with a different task is refused; the original schedule is
+  unchanged (US2-AS3, FR-020).
+}
+
+tests {
+  test("409 IDEMPOTENCY_KEY_CONFLICT", function () {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().error.code).to.equal("IDEMPOTENCY_KEY_CONFLICT");
+  });
+}

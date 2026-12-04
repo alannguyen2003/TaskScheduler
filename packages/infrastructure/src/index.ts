@@ -27,3 +27,9 @@ export {
   type Shutdown,
 } from "./lifecycle/graceful-shutdown.js";
 export { installProcessHandlers, type ProcessHandlerOptions } from "./lifecycle/process-handlers.js";
+// 002-schedule-api
+export { Sha256Hasher } from "./crypto/sha256-hasher.js";
+export { PrismaScheduleQueries } from "./persistence/prisma/prisma-schedule-queries.js";
+export { PrismaScheduleRepository } from "./persistence/prisma/prisma-schedule-repository.js";
+export { LogOnlyScheduler, type LogOnlySchedulerOptions } from "./scheduling/log-only-scheduler.js";
+export { CronParserCalculator } from "./time/cron-parser-calculator.js";

@@ -1,0 +1,52 @@
+meta {
+  name: Create a one-off schedule (POST /api/schedules)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-create-once
+}
+
+body:json {
+  {
+    "type": "EMAIL",
+    "payload": {
+      "to": ["ops@example.test"],
+      "subject": "Daily report",
+      "body": "<p>Report</p>",
+      "isHtml": true
+    },
+    "scheduleAt": "{{inOneHour}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("inOneHour", new Date(Date.now() + 60 * 60 * 1000).toISOString());
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("scheduleId", res.getBody().id);
+}
+
+docs {
+  Creates a one-off EMAIL schedule one hour ahead (US1, FR-001–FR-008). The first run is stored as
+  `pending` and handed to the scheduler; until feature 003 it stays `pending`.
+  Saves the new id as `{{scheduleId}}` for the detail, runs, pause, resume and cancel requests.
+  Optional header `Idempotency-Key` makes repeats replays (200, `Idempotent-Replayed: true`).
+}
+
+tests {
+  test("201 created, active, next run in one hour", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getHeader("idempotent-replayed")).to.equal("false");
+    expect(res.getBody().status).to.equal("active");
+    expect(res.getBody().nextRunAt).to.equal(bru.getVar("inOneHour"));
+  });
+}

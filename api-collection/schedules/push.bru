@@ -1,0 +1,53 @@
+meta {
+  name: Push a task from an external system (POST /api/schedules/push)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/schedules/push
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-push
+}
+
+body:json {
+  {
+    "idempotencyKey": "{{pushKey}}",
+    "source": "erp",
+    "type": "FORM_FILL",
+    "payload": {
+      "template": {
+        "fields": [
+          { "key": "name", "type": "string", "required": true },
+          { "key": "amount", "type": "number", "required": true }
+        ],
+        "output": { "customer": "{{name}}", "total": "{{amount}}" }
+      },
+      "data": { "name": "Nguyen Van A", "amount": 150000 }
+    },
+    "scheduleAt": "2099-01-01T04:00:00.000Z"
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("pushKey")) bru.setVar("pushKey", "erp-invoice-" + Date.now());
+}
+
+docs {
+  Pushes a task with a sender-chosen idempotency key (US2). The first push answers 202 Accepted with
+  `Idempotent-Replayed: false`. Run "push-replay" next: the same body answers 200 with
+  `Idempotent-Replayed: true` and the same schedule; nothing new is created (FR-019).
+  The fingerprint covers the body without `idempotencyKey`, ignoring field order (FR-018).
+}
+
+tests {
+  test("202 accepted (or 200 if this key was pushed before)", function () {
+    expect([200, 202]).to.include(res.getStatus());
+    expect(res.getBody().source).to.equal("erp");
+    bru.setVar("pushedId", res.getBody().id);
+  });
+}

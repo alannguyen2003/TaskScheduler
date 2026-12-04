@@ -7,7 +7,23 @@ export const ErrorCode = z.enum([
   "PAYLOAD_TOO_LARGE",
   "SERVICE_UNAVAILABLE",
   "INTERNAL_ERROR",
+  // 002-schedule-api (research R10)
+  "UNSUPPORTED_TASK_TYPE",
+  "INVALID_CRON_EXPRESSION",
+  "SCHEDULE_IN_PAST",
+  "SCHEDULE_NOT_FOUND",
+  "INVALID_STATE_TRANSITION",
+  "IDEMPOTENCY_KEY_CONFLICT",
 ]);
+
+/** The codes that existed before feature 002 (used by the api's error-map completeness test). */
+export const FOUNDATION_ERROR_CODES: readonly ErrorCode[] = [
+  "VALIDATION_ERROR",
+  "NOT_FOUND",
+  "PAYLOAD_TOO_LARGE",
+  "SERVICE_UNAVAILABLE",
+  "INTERNAL_ERROR",
+];
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
 export const ErrorDetailSchema = z.strictObject({

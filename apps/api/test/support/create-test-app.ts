@@ -21,6 +21,13 @@ export const testConfig: ApiConfig = Object.freeze({
   shutdownGraceMs: 10_000,
   port: 0,
   httpBodyLimitKb: 1024,
+  defaultTimezone: "Asia/Ho_Chi_Minh",
+  retryMaxAttempts: 3,
+  timeoutFileReadMs: 10_000,
+  timeoutFileImportMs: 60_000,
+  timeoutFormFillMs: 5000,
+  timeoutEmailMs: 15_000,
+  maxImportFiles: 20,
 });
 
 export interface Override {

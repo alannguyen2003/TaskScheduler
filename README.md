@@ -142,6 +142,51 @@ Other commands: `pnpm build` (build every package and app), `pnpm format` (Prett
 
 Full contract, payloads and error codes: [`docs/api-contract.md`](docs/api-contract.md).
 
+### Schedules API
+
+Feature `002` adds the schedule endpoints above (except `/api/files`, which arrives with feature `004`). Runs created now are stored as `pending` and handed to the scheduler. **Nothing executes them until feature `003`**, whose engines pick up every `pending` run from PostgreSQL on startup.
+
+**Create** a one-off task (answers `201 Created` with the schedule summary, including `nextRunAt`):
+
+```bash
+curl -X POST http://localhost:3000/api/schedules -H 'Content-Type: application/json' -d '{
+  "type": "EMAIL",
+  "payload": { "to": ["ops@example.test"], "subject": "Daily report", "body": "<p>Report</p>", "isHtml": true },
+  "scheduleAt": "2026-12-31T01:00:00Z"
+}'
+```
+
+Or a recurring one: send `"cronExpr": "0 8 * * 1-5"` (standard 5 fields) instead of `scheduleAt`, with an optional IANA `"timezone"` (default `DEFAULT_TIMEZONE`). Give exactly one of the two. Optional overrides: `maxAttempts` (1–10) and `timeoutMs` (1000–300000); omitted values are resolved from the configured defaults and stored.
+
+**Push** from an external system. `idempotencyKey` and `source` are required. The first push answers `202 Accepted`:
+
+```bash
+curl -X POST http://localhost:3000/api/schedules/push -H 'Content-Type: application/json' -d '{
+  "idempotencyKey": "erp-invoice-42", "source": "erp",
+  "type": "FILE_READ", "payload": { "path": "reports/2026-12.csv" },
+  "scheduleAt": "2026-12-31T01:00:00Z"
+}'
+```
+
+**Idempotency rules**
+- A key belongs to one schedule for good, across both entry points. On create, the key goes in the optional `Idempotency-Key` header.
+- The request is fingerprinted: SHA-256 of the body as sent (without `idempotencyKey`), with JSON object keys sorted, so field order does not matter. Omitting an optional field and sending its default are *different* requests.
+- **Same key, same content** → `200 OK` with `Idempotent-Replayed: true` and the schedule in its *current* state. Nothing is created, even if the original time has passed or the schedule was cancelled.
+- **Same key, different content** (payload, timing, type, overrides or source) → `409 IDEMPOTENCY_KEY_CONFLICT`; the original is unchanged.
+- Concurrent duplicates are safe: the database's unique key decides, and every loser is answered as a replay or a conflict.
+
+**Validation**: payloads are checked per task type, and every violation is reported at once with its field path (`400 VALIDATION_ERROR`). Other refusals: `UNSUPPORTED_TASK_TYPE`, `INVALID_CRON_EXPRESSION` (unparseable or never fires, e.g. `0 0 30 2 *`), `SCHEDULE_IN_PAST`. File paths must be relative to the read area: absolute paths, drive or UNC prefixes and `..` are refused. Rules: [`specs/002-schedule-api/contracts/task-payloads.md`](specs/002-schedule-api/contracts/task-payloads.md).
+
+**Pause, resume, cancel** (`PATCH /api/schedules/:id/{pause|resume|cancel}`)
+- **Pause** (`active` only): the upcoming run is held unchanged and withdrawn from the scheduler; `nextRunAt` shows `null`.
+- **Resume** (`paused` only): a held run still ahead is handed off again at its time. A late one-off run is due immediately. A late recurring run is cancelled with reason `PAUSED`, and the next occurrence is created, so a long pause never leaves a backlog.
+- **Cancel** (`active` or `paused`): pending and retrying runs become `cancelled` (`USER_CANCELLED`); a running run finishes.
+- Any other combination answers `409 INVALID_STATE_TRANSITION`, naming the current status and the action, and changes nothing. Concurrent commands never overwrite each other.
+
+**Listing**: `GET /api/schedules?status=&type=&source=&lastRunStatus=&sort=&page=&pageSize=`. `sort` is `createdAt`, `-createdAt` (default), `nextRunAt` or `-nextRunAt`; schedules without a next run come last. `pageSize` is at most 100, and `total` counts every match.
+
+**Configuration** (all optional, see `.env.example`): `DEFAULT_TIMEZONE` (`Asia/Ho_Chi_Minh`), `RETRY_MAX_ATTEMPTS` (3), `TIMEOUT_FILE_READ_MS` (10000), `TIMEOUT_FILE_IMPORT_MS` (60000), `TIMEOUT_FORM_FILL_MS` (5000), `TIMEOUT_EMAIL_MS` (15000), `MAX_IMPORT_FILES` (20).
+
 ### API collection
 
 A [Bruno](https://www.usebruno.com/) collection in [`api-collection/`](api-collection/) covers every endpoint. In Bruno, choose **Open Collection**, select the `api-collection` folder, then pick the **local** environment (`baseUrl: http://localhost:3000`). Each request asserts its status code and the `X-Correlation-Id` response header.
@@ -162,7 +207,7 @@ docs/       requirements, architecture, API contract, Spec Kit prompts
 ### Roadmap
 
 - [x] `001` Foundation — monorepo, Docker, logging, error handling, health checks
-- [ ] `002` Schedule API — create, push, list, detail, cancel/pause/resume, idempotency
+- [x] `002` Schedule API — create, push, list, detail, cancel/pause/resume, idempotency
 - [ ] `003` Scheduler engine — both engines, retry, timeout, cron, recovery
 - [ ] `004` Task handlers — file read, file import, form fill, email
 - [ ] `005` Web dashboard

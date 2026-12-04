@@ -1,0 +1,23 @@
+meta {
+  name: Unknown schedule id
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/schedules/0193a3f2-0000-7000-8000-000000000000
+  body: none
+  auth: none
+}
+
+docs {
+  A well-formed id that matches no schedule answers 404 SCHEDULE_NOT_FOUND; a malformed id
+  (e.g. /api/schedules/abc) answers 400 VALIDATION_ERROR (FR-028).
+}
+
+tests {
+  test("404 SCHEDULE_NOT_FOUND", function () {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().error.code).to.equal("SCHEDULE_NOT_FOUND");
+  });
+}

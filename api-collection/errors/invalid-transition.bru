@@ -1,0 +1,24 @@
+meta {
+  name: Action not allowed from the current status
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/api/schedules/{{scheduleId}}/resume
+  body: none
+  auth: none
+}
+
+docs {
+  Run schedules/create-once first: resuming an active schedule is refused, and nothing changes
+  (FR-034). details: [{ path: "status", message: "active" }, { path: "action", message: "resume" }].
+}
+
+tests {
+  test("409 INVALID_STATE_TRANSITION naming status and action", function () {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().error.code).to.equal("INVALID_STATE_TRANSITION");
+    expect(res.getBody().error.details[1]).to.deep.equal({ path: "action", message: "resume" });
+  });
+}

@@ -1,0 +1,26 @@
+meta {
+  name: Unsupported task type
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+body:json {
+  { "type": "SMS", "payload": { "text": "hi" }, "scheduleAt": "2099-01-01T00:00:00Z" }
+}
+
+docs {
+  An unknown `type` is refused before the payload is looked at (US1-AS7).
+}
+
+tests {
+  test("400 UNSUPPORTED_TASK_TYPE", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().error.code).to.equal("UNSUPPORTED_TASK_TYPE");
+  });
+}

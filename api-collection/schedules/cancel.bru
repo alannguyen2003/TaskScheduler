@@ -1,0 +1,23 @@
+meta {
+  name: Cancel a schedule (PATCH /api/schedules/:id/cancel)
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/api/schedules/{{scheduleId}}/cancel
+  body: none
+  auth: none
+}
+
+docs {
+  Allowed from `active` and `paused` (FR-033). Pending and retrying runs become cancelled (USER_CANCELLED) and are withdrawn; a running run finishes. Final: no action applies afterwards.
+}
+
+tests {
+  test("200 cancelled, or 409 INVALID_STATE_TRANSITION from the wrong status", function () {
+    expect([200, 409]).to.include(res.getStatus());
+    if (res.getStatus() === 200) expect(res.getBody().status).to.equal("cancelled");
+    else expect(res.getBody().error.code).to.equal("INVALID_STATE_TRANSITION");
+  });
+}
