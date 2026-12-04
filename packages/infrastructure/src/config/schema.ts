@@ -36,6 +36,18 @@ const urlWithScheme = (schemes: readonly string[], invalid: string) =>
     }
   });
 
+/** An IANA name the runtime's `Intl` accepts (an unknown name throws `RangeError`). */
+function isIanaTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const timeoutMs = (fallback: number) => integer(1000, 300_000).default(fallback);
+
 const databaseUrl = urlWithScheme(["postgres:", "postgresql:"], "must be a postgres:// or postgresql:// URL");
 const redisUrl = urlWithScheme(["redis:", "rediss:"], "must be a redis:// or rediss:// URL");
 
@@ -68,6 +80,18 @@ const api = {
   ...base,
   PORT: { key: "port", schema: integer(1, 65_535).default(3000) },
   HTTP_BODY_LIMIT_KB: { key: "httpBodyLimitKb", schema: integer(1, 10_240).default(1024) },
+  // 002 schedule defaults (specs/002-schedule-api/contracts/configuration.md). Ranges equal the
+  // per-schedule override ranges, so a stored default is always a valid override.
+  DEFAULT_TIMEZONE: {
+    key: "defaultTimezone",
+    schema: text("must be an IANA timezone name", isIanaTimezone).default("Asia/Ho_Chi_Minh"),
+  },
+  RETRY_MAX_ATTEMPTS: { key: "retryMaxAttempts", schema: integer(1, 10).default(3) },
+  TIMEOUT_FILE_READ_MS: { key: "timeoutFileReadMs", schema: timeoutMs(10_000) },
+  TIMEOUT_FILE_IMPORT_MS: { key: "timeoutFileImportMs", schema: timeoutMs(60_000) },
+  TIMEOUT_FORM_FILL_MS: { key: "timeoutFormFillMs", schema: timeoutMs(5000) },
+  TIMEOUT_EMAIL_MS: { key: "timeoutEmailMs", schema: timeoutMs(15_000) },
+  MAX_IMPORT_FILES: { key: "maxImportFiles", schema: integer(1, 100).default(20) },
 } as const satisfies Record<string, VariableSpec>;
 
 const worker = {
@@ -92,6 +116,13 @@ export interface BaseConfig {
 export interface ApiConfig extends BaseConfig {
   readonly port: number;
   readonly httpBodyLimitKb: number;
+  readonly defaultTimezone: string;
+  readonly retryMaxAttempts: number;
+  readonly timeoutFileReadMs: number;
+  readonly timeoutFileImportMs: number;
+  readonly timeoutFormFillMs: number;
+  readonly timeoutEmailMs: number;
+  readonly maxImportFiles: number;
 }
 
 export interface WorkerConfig extends BaseConfig {

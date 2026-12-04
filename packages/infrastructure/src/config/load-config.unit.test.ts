@@ -140,6 +140,67 @@ describe("loadConfig", () => {
     expect(worker).not.toHaveProperty("port");
   });
 
+  // 002 T003 — schedule defaults (specs/002-schedule-api/contracts/configuration.md).
+  it("applies the 002 schedule defaults to the api only", () => {
+    const api = loadConfig(apiSchema, validBase);
+    const worker = loadConfig(workerSchema, validBase);
+
+    expect(api).toMatchObject({
+      defaultTimezone: "Asia/Ho_Chi_Minh",
+      retryMaxAttempts: 3,
+      timeoutFileReadMs: 10_000,
+      timeoutFileImportMs: 60_000,
+      timeoutFormFillMs: 5000,
+      timeoutEmailMs: 15_000,
+      maxImportFiles: 20,
+    });
+    expect(worker).not.toHaveProperty("defaultTimezone");
+    expect(worker).not.toHaveProperty("maxImportFiles");
+  });
+
+  it("accepts valid 002 schedule overrides", () => {
+    const api = loadConfig(apiSchema, {
+      ...validBase,
+      DEFAULT_TIMEZONE: "Europe/Berlin",
+      RETRY_MAX_ATTEMPTS: "10",
+      TIMEOUT_EMAIL_MS: "1000",
+      MAX_IMPORT_FILES: "100",
+    });
+
+    expect(api).toMatchObject({
+      defaultTimezone: "Europe/Berlin",
+      retryMaxAttempts: 10,
+      timeoutEmailMs: 1000,
+      maxImportFiles: 100,
+    });
+  });
+
+  it("rejects invalid 002 schedule variables with static reasons", () => {
+    const issues = issuesOf(() =>
+      loadConfig(apiSchema, {
+        ...validBase,
+        DEFAULT_TIMEZONE: `Mars/${SENTINEL}`,
+        RETRY_MAX_ATTEMPTS: "0",
+        TIMEOUT_FILE_READ_MS: "999",
+        TIMEOUT_FILE_IMPORT_MS: "300001",
+        TIMEOUT_FORM_FILL_MS: "1.5",
+        TIMEOUT_EMAIL_MS: SENTINEL,
+        MAX_IMPORT_FILES: "101",
+      }),
+    );
+
+    expect(issues).toEqual([
+      { variable: "DEFAULT_TIMEZONE", reason: "must be an IANA timezone name" },
+      { variable: "RETRY_MAX_ATTEMPTS", reason: "must be an integer between 1 and 10" },
+      { variable: "TIMEOUT_FILE_READ_MS", reason: "must be an integer between 1000 and 300000" },
+      { variable: "TIMEOUT_FILE_IMPORT_MS", reason: "must be an integer between 1000 and 300000" },
+      { variable: "TIMEOUT_FORM_FILL_MS", reason: "must be an integer between 1000 and 300000" },
+      { variable: "TIMEOUT_EMAIL_MS", reason: "must be an integer between 1000 and 300000" },
+      { variable: "MAX_IMPORT_FILES", reason: "must be an integer between 1 and 100" },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain(SENTINEL);
+  });
+
   it("requires WORKER_HEARTBEAT_FILE to be absolute when set", () => {
     expect(
       issuesOf(() => loadConfig(workerSchema, { ...validBase, WORKER_HEARTBEAT_FILE: "relative/hb" })),

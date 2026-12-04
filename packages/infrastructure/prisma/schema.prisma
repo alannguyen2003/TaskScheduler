@@ -1,5 +1,7 @@
-// Database schema (research R11). Feature 001 defines no models; feature 002 adds the first ones.
-// The connection URL lives in prisma.config.ts (Prisma 7).
+// Database schema (research R11). Feature 002 adds schedules, task_runs and run_attempts
+// (specs/002-schedule-api/data-model.md §3). The connection URL lives in prisma.config.ts (Prisma 7).
+// CHECK constraints Prisma cannot model are added by hand in migration 0001_schedules.
+// Prisma models never leave packages/infrastructure: mappers convert them (Constitution I).
 
 generator client {
   provider            = "prisma-client"
@@ -11,4 +13,122 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum TaskType {
+  FILE_READ
+  FILE_IMPORT
+  FORM_FILL
+  EMAIL
+
+  @@map("task_type")
+}
+
+enum ScheduleStatus {
+  active
+  paused
+  cancelled
+  completed
+
+  @@map("schedule_status")
+}
+
+enum RunStatus {
+  pending
+  running
+  retrying
+  success
+  failed
+  cancelled
+
+  @@map("run_status")
+}
+
+enum CancelReason {
+  USER_CANCELLED
+  PAUSED
+  OVERLAP_SKIPPED
+  MISFIRE_SKIPPED
+
+  @@map("cancel_reason")
+}
+
+enum AttemptOutcome {
+  running
+  success
+  failed
+  timeout
+  stalled
+
+  @@map("attempt_outcome")
+}
+
+/// A task definition and when it happens. Times are written by the application (Clock), never by DB defaults.
+model Schedule {
+  id                  String         @id @db.Uuid
+  type                TaskType
+  payload             Json
+  scheduleAt          DateTime?      @map("schedule_at") @db.Timestamptz(3)
+  cronExpr            String?        @map("cron_expr")
+  timezone            String?
+  status              ScheduleStatus
+  maxAttempts         Int            @map("max_attempts")
+  timeoutMs           Int            @map("timeout_ms")
+  idempotencyKey      String?        @unique @map("idempotency_key")
+  requestFingerprint  String?        @map("request_fingerprint") @db.Char(64)
+  source              String?
+  originCorrelationId String         @map("origin_correlation_id")
+  version             Int
+  createdAt           DateTime       @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @map("updated_at") @db.Timestamptz(3)
+  runs                TaskRun[]
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([status])
+  @@index([type])
+  @@index([source])
+  @@map("schedules")
+}
+
+/// One planned execution of a schedule. At most one per (schedule, planned time) (Constitution III).
+model TaskRun {
+  id            String        @id @db.Uuid
+  scheduleId    String        @map("schedule_id") @db.Uuid
+  schedule      Schedule      @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  scheduledAt   DateTime      @map("scheduled_at") @db.Timestamptz(3)
+  nextAttemptAt DateTime?     @map("next_attempt_at") @db.Timestamptz(3)
+  status        RunStatus
+  attemptCount  Int           @default(0) @map("attempt_count")
+  result        Json?
+  lastError     Json?         @map("last_error")
+  cancelReason  CancelReason? @map("cancel_reason")
+  version       Int
+  createdAt     DateTime      @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @map("updated_at") @db.Timestamptz(3)
+  attempts      RunAttempt[]
+
+  @@unique([scheduleId, scheduledAt])
+  @@index([scheduleId, status, nextAttemptAt])
+  @@index([scheduleId, scheduledAt(sort: Desc), id(sort: Desc)])
+  @@index([status, nextAttemptAt])
+  @@map("task_runs")
+}
+
+/// One try of a run. Written by feature 003; read by 002 (FR-027).
+model RunAttempt {
+  id            String         @id @db.Uuid
+  runId         String         @map("run_id") @db.Uuid
+  run           TaskRun        @relation(fields: [runId], references: [id], onDelete: Restrict)
+  attemptNo     Int            @map("attempt_no")
+  correlationId String         @map("correlation_id")
+  dueAt         DateTime       @map("due_at") @db.Timestamptz(3)
+  startedAt     DateTime       @map("started_at") @db.Timestamptz(3)
+  finishedAt    DateTime?      @map("finished_at") @db.Timestamptz(3)
+  lagMs         Int?           @map("lag_ms")
+  outcome       AttemptOutcome
+  errorCode     String?        @map("error_code")
+  errorMessage  String?        @map("error_message")
+
+  @@unique([runId, attemptNo])
+  @@map("run_attempts")
 }

@@ -27,6 +27,73 @@ describe("OpenAPI document", () => {
     );
   });
 
+  // 002 T070 — FR-039: the 8 schedule operations, their statuses and components.
+  it("documents the 8 schedule operations under the schedules tag", () => {
+    const operations = [
+      ["/api/schedules", "post"],
+      ["/api/schedules", "get"],
+      ["/api/schedules/push", "post"],
+      ["/api/schedules/{id}", "get"],
+      ["/api/schedules/{id}/runs", "get"],
+      ["/api/schedules/{id}/pause", "patch"],
+      ["/api/schedules/{id}/resume", "patch"],
+      ["/api/schedules/{id}/cancel", "patch"],
+    ] as const;
+    const tagged = Object.values(document.paths).flatMap((item) =>
+      Object.values(item).filter(
+        (op): op is { tags?: string[] } => typeof op === "object" && op !== null && "responses" in op,
+      ),
+    );
+
+    for (const [path, method] of operations) {
+      const operation = (document.paths[path] as Record<string, { tags?: string[] }> | undefined)?.[method];
+      expect(operation?.tags, `${method.toUpperCase()} ${path}`).toContain("schedules");
+    }
+    expect(tagged.filter((op) => op.tags?.includes("schedules"))).toHaveLength(8);
+  });
+
+  it("lists every success and error status of the schedule operations", () => {
+    const statuses = (path: string, method: string) =>
+      Object.keys(
+        (document.paths[path] as Record<string, { responses?: object }> | undefined)?.[method]?.responses ??
+          {},
+      ).sort();
+
+    expect(statuses("/api/schedules", "post")).toEqual(["200", "201", "400", "409", "413"]);
+    expect(statuses("/api/schedules/push", "post")).toEqual(["200", "202", "400", "409", "413"]);
+    expect(statuses("/api/schedules", "get")).toEqual(["200", "400"]);
+    expect(statuses("/api/schedules/{id}", "get")).toEqual(["200", "400", "404"]);
+    expect(statuses("/api/schedules/{id}/runs", "get")).toEqual(["200", "400", "404"]);
+    for (const action of ["pause", "resume", "cancel"]) {
+      expect(statuses(`/api/schedules/{id}/${action}`, "patch")).toEqual(["200", "400", "404", "409"]);
+    }
+  });
+
+  it("publishes the schedule request and response components, with every error code", () => {
+    expect(Object.keys(document.components?.schemas ?? {})).toEqual(
+      expect.arrayContaining([
+        "CreateScheduleRequest",
+        "PushScheduleRequest",
+        "ScheduleSummary",
+        "ScheduleDetail",
+        "RunView",
+        "ScheduleSummaryPage",
+        "RunViewPage",
+      ]),
+    );
+    const envelope = JSON.stringify(document.components?.schemas?.ErrorEnvelope);
+    for (const code of [
+      "UNSUPPORTED_TASK_TYPE",
+      "INVALID_CRON_EXPRESSION",
+      "SCHEDULE_IN_PAST",
+      "SCHEDULE_NOT_FOUND",
+      "INVALID_STATE_TRANSITION",
+      "IDEMPOTENCY_KEY_CONFLICT",
+    ]) {
+      expect(envelope).toContain(code);
+    }
+  });
+
   it("references the schemas from the responses, including ErrorEnvelope for 503", () => {
     const ready = document.paths["/ready"]?.get?.responses;
     const schemaRef = (status: string) =>

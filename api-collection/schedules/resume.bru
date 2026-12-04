@@ -1,0 +1,23 @@
+meta {
+  name: Resume a schedule (PATCH /api/schedules/:id/resume)
+  type: http
+  seq: 9
+}
+
+patch {
+  url: {{baseUrl}}/api/schedules/{{scheduleId}}/resume
+  body: none
+  auth: none
+}
+
+docs {
+  Allowed only from `paused` (FR-032). A held run still ahead is handed off again unchanged; a late one-off run is due immediately; a late recurring run is cancelled with reason PAUSED and the next occurrence is created.
+}
+
+tests {
+  test("200 active, or 409 INVALID_STATE_TRANSITION from the wrong status", function () {
+    expect([200, 409]).to.include(res.getStatus());
+    if (res.getStatus() === 200) expect(res.getBody().status).to.equal("active");
+    else expect(res.getBody().error.code).to.equal("INVALID_STATE_TRANSITION");
+  });
+}

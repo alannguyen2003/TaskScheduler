@@ -13,7 +13,7 @@
 | Time | ISO-8601 UTC in requests and responses (`2026-12-05T01:00:00.000Z`); cron timezone as an IANA name |
 | IDs | UUID v7 strings |
 | Correlation | Request header `X-Correlation-Id` (optional; generated if absent), always echoed in the response header and in error bodies |
-| Idempotency | `POST /api/schedules`: optional header `Idempotency-Key`. `POST /api/schedules/push`: `idempotencyKey` in the body, required. Replays return `200` + header `Idempotent-Replayed: true` |
+| Idempotency | `POST /api/schedules`: optional header `Idempotency-Key`. `POST /api/schedules/push`: `idempotencyKey` (and `source`) in the body, required. Replays return `200` + header `Idempotent-Replayed: true`; first creation sends `Idempotent-Replayed: false`. The key is looked up before validation, so a replay succeeds even after `scheduleAt` has passed |
 | Pagination | `?page=1&pageSize=20` (max 100) → `{ items, page, pageSize, total }` |
 | Docs | Swagger UI at `/docs`, JSON at `/docs-json` |
 
@@ -104,12 +104,20 @@ Same body as create, plus:
 { "idempotencyKey": "erp-invoice-2026-12-01-42", "source": "erp", "type": "FORM_FILL", "payload": { "…": "…" }, "scheduleAt": "2026-12-01T11:00:00.000Z" }
 ```
 
-- Same key + same payload → `200`, the existing schedule, `Idempotent-Replayed: true`.
-- Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`.
+- "Same request" means the same SHA-256 fingerprint of the request body as submitted:
+  - object field order is ignored;
+  - `idempotencyKey` is excluded;
+  - `source` is included;
+  - an omitted default differs from an explicit one.
+  (`specs/002-schedule-api`, research R3.)
+- Same key + same request → `200`, the existing schedule in its current state,
+  `Idempotent-Replayed: true`.
+- Same key + different request → `409 IDEMPOTENCY_KEY_CONFLICT`.
+- Keys are unique across create and push.
 
 ### GET /api/schedules
 
-Query: `status`, `type`, `lastRunStatus`, `source`, `page`, `pageSize`, `sort` (`createdAt`|`nextRunAt`, default `-createdAt`).
+Query: `status`, `type`, `lastRunStatus`, `source`, `page`, `pageSize`, `sort` (`createdAt` \| `-createdAt` \| `nextRunAt` \| `-nextRunAt`, default `-createdAt`; schedules without a next run sort last). Unknown parameters → `400 VALIDATION_ERROR`.
 
 Item: schedule fields + `lastRun: { id, status, scheduledAt, finishedAt } | null` + `nextRunAt | null`.
 
@@ -136,7 +144,13 @@ Schedule fields + `payload` + `latestRuns` (last 5, without attempts).
 
 ### PATCH /:id/cancel | /:id/pause | /:id/resume
 
-No body. Returns the updated schedule. Invalid transition → `409 INVALID_STATE_TRANSITION` with `details: [{ from, action }]`.
+No body. Returns the updated schedule. Invalid transition → `409 INVALID_STATE_TRANSITION`
+with `details: [{ path: "status", message: "<from>" }, { path: "action", message: "<action>" }]`
+(envelope detail shape).
+
+Pause holds the upcoming run (still `pending`, withdrawn from the scheduler, `nextRunAt: null`).
+Resume hands it off again; a late recurring run is cancelled (`PAUSED`) and replaced by the
+next occurrence (`specs/002-schedule-api`, clarification 2026-12-04).
 
 ### POST /api/files
 

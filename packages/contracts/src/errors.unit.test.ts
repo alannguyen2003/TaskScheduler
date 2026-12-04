@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ErrorCode, ErrorEnvelopeSchema } from "./errors.js";
+import { ErrorCode, ErrorEnvelopeSchema, FOUNDATION_ERROR_CODES } from "./errors.js";
 
 const valid = {
   error: {
@@ -39,8 +39,19 @@ describe("ErrorEnvelopeSchema", () => {
 });
 
 describe("ErrorCode", () => {
-  it("has exactly the five codes of feature 001", () => {
+  it("has the five codes of feature 001 and the six of feature 002", () => {
     expect([...ErrorCode.options].sort()).toEqual(
+      [
+        ...FOUNDATION_ERROR_CODES,
+        "UNSUPPORTED_TASK_TYPE",
+        "INVALID_CRON_EXPRESSION",
+        "SCHEDULE_IN_PAST",
+        "SCHEDULE_NOT_FOUND",
+        "INVALID_STATE_TRANSITION",
+        "IDEMPOTENCY_KEY_CONFLICT",
+      ].sort(),
+    );
+    expect([...FOUNDATION_ERROR_CODES].sort()).toEqual(
       ["INTERNAL_ERROR", "NOT_FOUND", "PAYLOAD_TOO_LARGE", "SERVICE_UNAVAILABLE", "VALIDATION_ERROR"].sort(),
     );
   });
