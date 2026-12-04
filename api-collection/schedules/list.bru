@@ -1,0 +1,32 @@
+meta {
+  name: List schedules (GET /api/schedules)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/schedules?source=erp&sort=nextRunAt&page=1&pageSize=5
+  body: none
+  auth: none
+}
+
+params:query {
+  source: erp
+  sort: nextRunAt
+  page: 1
+  pageSize: 5
+}
+
+docs {
+  Filters (combinable): status, type, source, lastRunStatus. Sort: createdAt | -createdAt (default) |
+  nextRunAt | -nextRunAt; schedules without a next run come last. page ≥ 1, pageSize 1–100 (FR-024).
+  Items are summaries without the payload; `total` counts every match, also past the last page.
+}
+
+tests {
+  test("200 with a page of erp schedules", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().pageSize).to.equal(5);
+    res.getBody().items.forEach((item) => expect(item.source).to.equal("erp"));
+  });
+}

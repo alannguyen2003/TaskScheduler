@@ -1,0 +1,24 @@
+meta {
+  name: Schedule detail (GET /api/schedules/:id)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/schedules/{{scheduleId}}
+  body: none
+  auth: none
+}
+
+docs {
+  Run "create-once" first (it sets {{scheduleId}}). The summary plus the stored payload (defaults
+  applied) and the 5 most recent runs (FR-026).
+}
+
+tests {
+  test("200 with payload and latest runs", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().payload).to.be.an("object");
+    expect(res.getBody().latestRuns.length).to.be.at.most(5);
+  });
+}

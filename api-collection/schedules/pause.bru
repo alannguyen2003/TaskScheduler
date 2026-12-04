@@ -1,0 +1,23 @@
+meta {
+  name: Pause a schedule (PATCH /api/schedules/:id/pause)
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/api/schedules/{{scheduleId}}/pause
+  body: none
+  auth: none
+}
+
+docs {
+  Run "create-once" first (it sets {{scheduleId}}). Allowed only from `active` (FR-030). The pending run is held unchanged and withdrawn from the scheduler; `nextRunAt` shows null while paused.
+}
+
+tests {
+  test("200 paused, or 409 INVALID_STATE_TRANSITION from the wrong status", function () {
+    expect([200, 409]).to.include(res.getStatus());
+    if (res.getStatus() === 200) expect(res.getBody().status).to.equal("paused");
+    else expect(res.getBody().error.code).to.equal("INVALID_STATE_TRANSITION");
+  });
+}

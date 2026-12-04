@@ -1,0 +1,26 @@
+meta {
+  name: Invalid cron expression (30 February)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+body:json {
+  { "type": "EMAIL", "payload": { "to": ["a@example.test"], "subject": "s", "body": "b" }, "cronExpr": "0 0 30 2 *" }
+}
+
+docs {
+  Parses, but never fires: details [{ path: "cronExpr", message: "no future occurrence" }] (US1-AS6).
+}
+
+tests {
+  test("400 INVALID_CRON_EXPRESSION", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().error.code).to.equal("INVALID_CRON_EXPRESSION");
+  });
+}

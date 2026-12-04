@@ -1,0 +1,553 @@
+openapi: 3.1.0
+info:
+  title: Schedule Task Application API — schedule subset (002)
+  version: 0.2.0
+  description: |
+    Endpoints added by feature 002. The 001 conventions still apply to every response:
+    X-Correlation-Id header, ErrorEnvelope bodies, 404 NOT_FOUND, 400 malformed JSON,
+    413 PAYLOAD_TOO_LARGE, 500 INTERNAL_ERROR (see specs/001-foundation/contracts/http-api.openapi.yaml).
+    The running service serves the generated document at /docs and /docs-json.
+
+    Validation order for create/push (research R2, R3):
+      1. body is a JSON object; idempotency key / source format          → 400 VALIDATION_ERROR
+      2. key already bound: same fingerprint → 200 replay; different → 409 IDEMPOTENCY_KEY_CONFLICT
+      3. `type` known                                                     → 400 UNSUPPORTED_TASK_TYPE
+      4. full request schema (all violations at once)                     → 400 VALIDATION_ERROR
+      5. cron syntax / future occurrence                                  → 400 INVALID_CRON_EXPRESSION
+      6. scheduleAt in the future                                         → 400 SCHEDULE_IN_PAST
+    Only one code is returned per response.
+
+    Runs created by this feature stay `pending` until the execution feature (003) exists.
+servers:
+  - url: http://localhost:3000
+tags:
+  - name: schedules
+paths:
+  /api/schedules:
+    post:
+      operationId: createSchedule
+      summary: Create a one-off or recurring schedule
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateScheduleRequest' }
+            examples:
+              cronEmail:
+                value:
+                  type: EMAIL
+                  payload: { to: [ops@example.test], subject: Daily report, body: '<p>Report</p>', isHtml: true }
+                  cronExpr: '0 8 * * 1-5'
+                  timezone: Asia/Ho_Chi_Minh
+              onceFileRead:
+                value:
+                  type: FILE_READ
+                  payload: { path: reports/2026-12.csv }
+                  scheduleAt: '2026-12-05T01:00:00.000Z'
+      responses:
+        '201':
+          description: Created. The first run is pending and has been handed to the scheduler (or will be on resync).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleSummary' }
+        '200':
+          description: Replay of an earlier request with the same Idempotency-Key and the same content.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleSummary' }
+        '400': { $ref: '#/components/responses/ScheduleRequestInvalid' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+    get:
+      operationId: listSchedules
+      summary: List schedules (filter, sort, paginate)
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ScheduleStatus' } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/TaskType' } }
+        - { name: source, in: query, schema: { $ref: '#/components/schemas/SourceName' } }
+        - { name: lastRunStatus, in: query, schema: { $ref: '#/components/schemas/RunStatus' } }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [createdAt, -createdAt, nextRunAt, -nextRunAt], default: -createdAt }
+          description: Leading '-' means descending. Schedules without a next run sort last in both directions.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page. Unknown query parameters are rejected.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/ScheduleSummary' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /api/schedules/push:
+    post:
+      operationId: pushSchedule
+      summary: Push a task from an external system (idempotent)
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushScheduleRequest' }
+            example:
+              idempotencyKey: erp-invoice-2026-12-01-42
+              source: erp
+              type: FORM_FILL
+              payload:
+                template:
+                  fields:
+                    - { key: name, type: string, required: true }
+                    - { key: amount, type: number, required: true }
+                  output: { customer: '{{name}}', total: '{{amount}}' }
+                data: { name: Nguyen Van A, amount: 150000 }
+              scheduleAt: '2026-12-05T04:00:00.000Z'
+      responses:
+        '202':
+          description: Accepted. The work is planned, not done.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleSummary' }
+        '200':
+          description: Replay. The existing schedule in its current state; nothing new was created.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleSummary' }
+        '400': { $ref: '#/components/responses/ScheduleRequestInvalid' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /api/schedules/{id}:
+    get:
+      operationId: getSchedule
+      summary: Schedule detail with payload and the 5 latest runs
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - $ref: '#/components/parameters/ScheduleId'
+      responses:
+        '200':
+          description: Detail.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/ScheduleNotFound' }
+  /api/schedules/{id}/runs:
+    get:
+      operationId: listRuns
+      summary: Runs of a schedule with their attempts, newest planned time first
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - $ref: '#/components/parameters/ScheduleId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of runs.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/RunView' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/ScheduleNotFound' }
+  /api/schedules/{id}/pause:
+    patch:
+      operationId: pauseSchedule
+      summary: Pause an active schedule (its upcoming run is held and withdrawn from the scheduler)
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - $ref: '#/components/parameters/ScheduleId'
+      responses:
+        '200': { $ref: '#/components/responses/ScheduleUpdated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/ScheduleNotFound' }
+        '409': { $ref: '#/components/responses/InvalidStateTransition' }
+  /api/schedules/{id}/resume:
+    patch:
+      operationId: resumeSchedule
+      summary: Resume a paused schedule
+      description: |
+        A held run whose time is still ahead is handed off again unchanged. A late one-off run is
+        due immediately. A late recurring run is cancelled (PAUSED) and the next occurrence is created.
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - $ref: '#/components/parameters/ScheduleId'
+      responses:
+        '200': { $ref: '#/components/responses/ScheduleUpdated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/ScheduleNotFound' }
+        '409': { $ref: '#/components/responses/InvalidStateTransition' }
+  /api/schedules/{id}/cancel:
+    patch:
+      operationId: cancelSchedule
+      summary: Cancel an active or paused schedule (pending and retrying runs become cancelled / USER_CANCELLED)
+      tags: [schedules]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdHeader'
+        - $ref: '#/components/parameters/ScheduleId'
+      responses:
+        '200': { $ref: '#/components/responses/ScheduleUpdated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/ScheduleNotFound' }
+        '409': { $ref: '#/components/responses/InvalidStateTransition' }
+
+components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional on create. Replays with the same key and content return 200.
+      schema: { $ref: '#/components/schemas/IdempotencyKey' }
+    ScheduleId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  headers:
+    CorrelationId:
+      schema: { type: string }
+    IdempotentReplayed:
+      description: "'true' when the response returns an existing schedule for a repeated key, else 'false'."
+      schema: { type: string, enum: ['true', 'false'] }
+  schemas:
+    TaskType: { type: string, enum: [FILE_READ, FILE_IMPORT, FORM_FILL, EMAIL] }
+    ScheduleStatus: { type: string, enum: [active, paused, cancelled, completed] }
+    RunStatus: { type: string, enum: [pending, running, retrying, success, failed, cancelled] }
+    CancelReason: { type: string, enum: [USER_CANCELLED, PAUSED, OVERLAP_SKIPPED, MISFIRE_SKIPPED] }
+    AttemptOutcome: { type: string, enum: [running, success, failed, timeout, stalled] }
+    IdempotencyKey: { type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$' }
+    SourceName: { type: string, pattern: '^[A-Za-z0-9._:-]{1,64}$' }
+    UtcTimestamp: { type: string, format: date-time, description: ISO-8601 UTC with milliseconds }
+    RelativePath:
+      type: string
+      minLength: 1
+      maxLength: 1024
+      description: Relative to the read area. No leading slash, drive prefix, '..', '.' or empty segment (contracts/task-payloads.md).
+
+    # ---- requests ----
+    ScheduleTimingAndSettings:
+      type: object
+      description: Exactly one of scheduleAt / cronExpr. timezone only with cronExpr.
+      properties:
+        scheduleAt: { type: string, format: date-time, description: With Z or offset; must be in the future }
+        cronExpr: { type: string, minLength: 1, maxLength: 100, description: Standard 5-field cron }
+        timezone: { type: string, description: IANA name; default DEFAULT_TIMEZONE }
+        maxAttempts: { type: integer, minimum: 1, maximum: 10 }
+        timeoutMs: { type: integer, minimum: 1000, maximum: 300000 }
+    CreateScheduleRequest:
+      description: Discriminated by `type`. Unknown fields are rejected.
+      oneOf:
+        - allOf: [{ $ref: '#/components/schemas/ScheduleTimingAndSettings' }, { type: object, required: [type, payload], properties: { type: { const: FILE_READ }, payload: { $ref: '#/components/schemas/FileReadPayload' } } }]
+        - allOf: [{ $ref: '#/components/schemas/ScheduleTimingAndSettings' }, { type: object, required: [type, payload], properties: { type: { const: FILE_IMPORT }, payload: { $ref: '#/components/schemas/FileImportPayload' } } }]
+        - allOf: [{ $ref: '#/components/schemas/ScheduleTimingAndSettings' }, { type: object, required: [type, payload], properties: { type: { const: FORM_FILL }, payload: { $ref: '#/components/schemas/FormFillPayload' } } }]
+        - allOf: [{ $ref: '#/components/schemas/ScheduleTimingAndSettings' }, { type: object, required: [type, payload], properties: { type: { const: EMAIL }, payload: { $ref: '#/components/schemas/EmailPayload' } } }]
+    PushScheduleRequest:
+      allOf:
+        - $ref: '#/components/schemas/CreateScheduleRequest'
+        - type: object
+          required: [idempotencyKey, source]
+          properties:
+            idempotencyKey: { $ref: '#/components/schemas/IdempotencyKey' }
+            source: { $ref: '#/components/schemas/SourceName' }
+    FileReadPayload:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path: { $ref: '#/components/schemas/RelativePath' }
+        encoding: { type: string, enum: [utf8, utf16le, latin1, ascii], default: utf8 }
+        previewChars: { type: integer, minimum: 1, maximum: 2000, default: 500 }
+    FileImportPayload:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: At most MAX_IMPORT_FILES (default 20). No duplicate entries.
+          items:
+            oneOf:
+              - { type: object, additionalProperties: false, required: [fileRef], properties: { fileRef: { type: string, pattern: '^upl_[0-9a-f]{32}$' } } }
+              - { type: object, additionalProperties: false, required: [path], properties: { path: { $ref: '#/components/schemas/RelativePath' } } }
+        format: { type: string, enum: [csv, json, auto], default: auto }
+        dataset: { type: string, minLength: 1, maxLength: 100 }
+    FormFillPayload:
+      type: object
+      additionalProperties: false
+      required: [template, data]
+      description: Every {{key}} in output names a field; data satisfies required fields and types.
+      properties:
+        template:
+          type: object
+          additionalProperties: false
+          required: [fields, output]
+          properties:
+            fields:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items:
+                type: object
+                additionalProperties: false
+                required: [key, type, required]
+                properties:
+                  key: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }
+                  type: { type: string, enum: [string, number, boolean, date] }
+                  required: { type: boolean }
+                  default: {}
+            output: {}
+        data: { type: object }
+    EmailPayload:
+      type: object
+      additionalProperties: false
+      required: [to, subject, body]
+      properties:
+        to: { type: array, minItems: 1, maxItems: 50, items: { type: string, format: email } }
+        cc: { type: array, maxItems: 50, items: { type: string, format: email } }
+        bcc: { type: array, maxItems: 50, items: { type: string, format: email } }
+        subject: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, description: At most 102400 bytes UTF-8 }
+        isHtml: { type: boolean, default: false }
+
+    # ---- responses ----
+    Timing:
+      oneOf:
+        - { type: object, required: [kind, scheduleAt], additionalProperties: false, properties: { kind: { const: once }, scheduleAt: { $ref: '#/components/schemas/UtcTimestamp' } } }
+        - { type: object, required: [kind, cronExpr, timezone], additionalProperties: false, properties: { kind: { const: cron }, cronExpr: { type: string }, timezone: { type: string } } }
+    LastRun:
+      type: [object, 'null']
+      required: [id, status, scheduledAt, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        scheduledAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        finishedAt: { oneOf: [{ $ref: '#/components/schemas/UtcTimestamp' }, { type: 'null' }] }
+    ScheduleSummary:
+      type: object
+      additionalProperties: false
+      required: [id, type, status, timing, source, idempotencyKey, maxAttempts, timeoutMs, createdAt, updatedAt, nextRunAt, lastRun]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/TaskType' }
+        status: { $ref: '#/components/schemas/ScheduleStatus' }
+        timing: { $ref: '#/components/schemas/Timing' }
+        source: { oneOf: [{ $ref: '#/components/schemas/SourceName' }, { type: 'null' }] }
+        idempotencyKey: { oneOf: [{ $ref: '#/components/schemas/IdempotencyKey' }, { type: 'null' }] }
+        maxAttempts: { type: integer }
+        timeoutMs: { type: integer }
+        createdAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        updatedAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        nextRunAt:
+          oneOf: [{ $ref: '#/components/schemas/UtcTimestamp' }, { type: 'null' }]
+          description: Earliest due time of a pending/retrying run while active; null otherwise (including paused).
+        lastRun: { $ref: '#/components/schemas/LastRun' }
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [id, scheduledAt, nextAttemptAt, status, attemptCount, result, lastError, cancelReason, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        scheduledAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        nextAttemptAt: { oneOf: [{ $ref: '#/components/schemas/UtcTimestamp' }, { type: 'null' }] }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        attemptCount: { type: integer, minimum: 0 }
+        result: { description: Task result (JSON) or null }
+        lastError:
+          oneOf:
+            - { type: 'null' }
+            - { type: object, required: [code, message, retryable], properties: { code: { type: string }, message: { type: string }, retryable: { type: boolean } } }
+        cancelReason: { oneOf: [{ $ref: '#/components/schemas/CancelReason' }, { type: 'null' }] }
+        createdAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        updatedAt: { $ref: '#/components/schemas/UtcTimestamp' }
+    AttemptView:
+      type: object
+      additionalProperties: false
+      required: [attemptNo, dueAt, startedAt, finishedAt, lagMs, outcome, errorCode, correlationId]
+      properties:
+        attemptNo: { type: integer, minimum: 1 }
+        dueAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        startedAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        finishedAt: { oneOf: [{ $ref: '#/components/schemas/UtcTimestamp' }, { type: 'null' }] }
+        lagMs: { type: [integer, 'null'] }
+        outcome: { $ref: '#/components/schemas/AttemptOutcome' }
+        errorCode: { type: [string, 'null'] }
+        correlationId: { type: string }
+    RunView:
+      allOf:
+        - $ref: '#/components/schemas/RunSummary'
+        - type: object
+          required: [attempts]
+          properties:
+            attempts: { type: array, items: { $ref: '#/components/schemas/AttemptView' }, description: Empty until feature 003 }
+    ScheduleDetail:
+      allOf:
+        - $ref: '#/components/schemas/ScheduleSummary'
+        - type: object
+          required: [payload, latestRuns]
+          properties:
+            payload: { description: The stored payload with defaults applied }
+            latestRuns: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/RunSummary' } }
+    PageMeta:
+      type: object
+      required: [page, pageSize, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - NOT_FOUND
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - UNSUPPORTED_TASK_TYPE
+        - INVALID_CRON_EXPRESSION
+        - SCHEDULE_IN_PAST
+        - SCHEDULE_NOT_FOUND
+        - INVALID_STATE_TRANSITION
+        - IDEMPOTENCY_KEY_CONFLICT
+    ErrorEnvelope:
+      description: Unchanged from 001 except for the extended ErrorCode enum.
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, correlationId]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            details:
+              type: array
+              minItems: 1
+              items: { type: object, required: [path, message], properties: { path: { type: string }, message: { type: string } } }
+            correlationId: { type: string }
+
+  responses:
+    ScheduleUpdated:
+      description: The updated schedule.
+      headers:
+        X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ScheduleSummary' }
+    ValidationError:
+      description: Invalid path, query or body.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Request validation failed
+              details: [{ path: pageSize, message: 'Too big: expected number to be <=100' }]
+              correlationId: abc-123
+    ScheduleRequestInvalid:
+      description: VALIDATION_ERROR, UNSUPPORTED_TASK_TYPE, INVALID_CRON_EXPRESSION or SCHEDULE_IN_PAST.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          examples:
+            validation:
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Request validation failed
+                  details:
+                    - { path: 'payload.to[0]', message: Invalid email address }
+                    - { path: payload.subject, message: 'Too small: expected string to have >=1 characters' }
+                    - { path: payload, message: 'Unrecognized key: "priority"' }
+                  correlationId: abc-123
+            unsupportedType:
+              value: { error: { code: UNSUPPORTED_TASK_TYPE, message: Task type is not supported, details: [{ path: type, message: SMS }], correlationId: abc-123 } }
+            badCron:
+              value: { error: { code: INVALID_CRON_EXPRESSION, message: Cron expression is invalid, details: [{ path: cronExpr, message: no future occurrence }], correlationId: abc-123 } }
+            inPast:
+              value: { error: { code: SCHEDULE_IN_PAST, message: scheduleAt must be in the future, details: [{ path: scheduleAt, message: 'must be after 2026-12-04T10:00:00.000Z' }], correlationId: abc-123 } }
+    IdempotencyConflict:
+      description: The key is bound to a schedule created from a different request.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error: { code: IDEMPOTENCY_KEY_CONFLICT, message: Idempotency key was already used for a different request, details: [{ path: idempotencyKey, message: already used for a different request }], correlationId: abc-123 }
+    ScheduleNotFound:
+      description: No schedule with this id.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error: { code: SCHEDULE_NOT_FOUND, message: Schedule not found, correlationId: abc-123 }
+    InvalidStateTransition:
+      description: The action is not allowed from the current status; nothing changed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            error:
+              code: INVALID_STATE_TRANSITION
+              message: Cannot resume a schedule that is active
+              details: [{ path: status, message: active }, { path: action, message: resume }]
+              correlationId: abc-123
+    PayloadTooLarge:
+      description: Body larger than HTTP_BODY_LIMIT_KB.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }

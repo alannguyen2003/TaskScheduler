@@ -1,0 +1,43 @@
+meta {
+  name: Push the same task again (replay)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/schedules/push
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "source": "erp",
+    "idempotencyKey": "{{pushKey}}",
+    "scheduleAt": "2099-01-01T04:00:00.000Z",
+    "type": "FORM_FILL",
+    "payload": {
+      "data": { "amount": 150000, "name": "Nguyen Van A" },
+      "template": {
+        "output": { "total": "{{amount}}", "customer": "{{name}}" },
+        "fields": [
+          { "key": "name", "type": "string", "required": true },
+          { "key": "amount", "type": "number", "required": true }
+        ]
+      }
+    }
+  }
+}
+
+docs {
+  Same content as "push", with the fields in a different order: still the same request (US2-AS8).
+  Run "push" first.
+}
+
+tests {
+  test("200 replay of the same schedule", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("idempotent-replayed")).to.equal("true");
+    expect(res.getBody().id).to.equal(bru.getVar("pushedId"));
+  });
+}

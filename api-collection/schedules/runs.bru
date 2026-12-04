@@ -1,0 +1,27 @@
+meta {
+  name: Runs of a schedule (GET /api/schedules/:id/runs)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/schedules/{{scheduleId}}/runs?page=1&pageSize=20
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+  pageSize: 20
+}
+
+docs {
+  Newest planned time first; each run with its attempts (empty until feature 003 executes runs).
+}
+
+tests {
+  test("200 with runs and their attempts", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().items[0].attempts).to.be.an("array");
+  });
+}

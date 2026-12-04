@@ -1,0 +1,36 @@
+meta {
+  name: Create a recurring schedule (cron, default timezone)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-create-cron
+}
+
+body:json {
+  {
+    "type": "FILE_READ",
+    "payload": { "path": "reports/a.csv" },
+    "cronExpr": "0 8 * * 1-5"
+  }
+}
+
+docs {
+  Every weekday at 08:00 in DEFAULT_TIMEZONE (Asia/Ho_Chi_Minh unless configured), i.e. 01:00Z.
+  Only the first occurrence is stored as a run (FR-005).
+}
+
+tests {
+  test("201 with the default timezone and a next run at 01:00Z", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().timing.timezone).to.equal("Asia/Ho_Chi_Minh");
+    expect(res.getBody().nextRunAt).to.match(/T01:00:00\.000Z$/);
+  });
+}

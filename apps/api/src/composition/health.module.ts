@@ -17,7 +17,6 @@ import {
   type Logger,
 } from "@sta/application";
 import {
-  createPrismaClient,
   createRedisClient,
   PrismaHealthIndicator,
   RedisHealthIndicator,
@@ -26,21 +25,17 @@ import {
   type Redis,
 } from "@sta/infrastructure";
 import { HealthController } from "../health/health.controller.js";
+import { PRISMA_CLIENT } from "./persistence.module.js";
 
-export const PRISMA_CLIENT = Symbol("PRISMA_CLIENT");
 export const REDIS_CLIENT = Symbol("REDIS_CLIENT");
 
-/** Closes the shared clients on shutdown. Clients connect lazily, so nothing connects at boot. */
+/** Closes the Redis client on shutdown (the Prisma client belongs to PersistenceModule). */
 @Injectable()
-class ConnectionsLifecycle implements OnModuleDestroy {
-  constructor(
-    @Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient,
-    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
-  ) {}
+class RedisLifecycle implements OnModuleDestroy {
+  constructor(@Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis) {}
 
-  async onModuleDestroy(): Promise<void> {
+  onModuleDestroy(): void {
     this.redis?.disconnect();
-    await this.prisma.$disconnect();
   }
 }
 
@@ -48,6 +43,7 @@ class ConnectionsLifecycle implements OnModuleDestroy {
  * Readiness wiring (research R8). The engine check targets the selected engine's backing store:
  * Redis for `bullmq`, the database itself for `db` (no Redis client is created then).
  * Feature 003 replaces the engine indicator with `SchedulerPort.health()`.
+ * The shared Prisma client comes from the global PersistenceModule (002 T036).
  */
 @Module({})
 export class HealthModule {
@@ -75,11 +71,6 @@ export class HealthModule {
       module: HealthModule,
       controllers: [HealthController],
       providers: [
-        {
-          provide: PRISMA_CLIENT,
-          useFactory: () =>
-            createPrismaClient({ databaseUrl: config.databaseUrl, connectionTimeoutMs: timeoutMs }),
-        },
         ...redisProviders,
         {
           provide: HEALTH_INDICATORS,
@@ -95,9 +86,9 @@ export class HealthModule {
           useFactory: (indicators: HealthIndicator[], clock: Clock, logger: Logger) =>
             new CheckReadiness(indicators, clock, logger, { timeoutMs, engine: config.schedulerEngine }),
         },
-        ConnectionsLifecycle,
+        RedisLifecycle,
       ],
-      exports: [CheckReadiness, PRISMA_CLIENT],
+      exports: [CheckReadiness],
     };
   }
 }

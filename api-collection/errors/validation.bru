@@ -1,0 +1,30 @@
+meta {
+  name: Validation error: all violations at once
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "type": "EMAIL",
+    "payload": { "to": ["nope"], "subject": "", "body": "x", "priority": 1 },
+    "scheduleAt": "2099-01-01T00:00:00Z"
+  }
+}
+
+docs {
+  Three problems, three details: payload.to[0], payload.subject and payload (unknown field) (US1-AS8).
+}
+
+tests {
+  test("400 VALIDATION_ERROR", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().error.code).to.equal("VALIDATION_ERROR");
+  });
+}
