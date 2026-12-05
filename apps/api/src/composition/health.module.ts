@@ -12,14 +12,16 @@ import {
   CLOCK,
   HEALTH_INDICATORS,
   LOGGER,
+  SCHEDULER_ENGINE,
   type Clock,
   type HealthIndicator,
   type Logger,
+  type SchedulerEngine,
 } from "@sta/application";
 import {
   createRedisClient,
+  engineHealthIndicator,
   PrismaHealthIndicator,
-  RedisHealthIndicator,
   type ApiConfig,
   type PrismaClient,
   type Redis,
@@ -40,10 +42,11 @@ class RedisLifecycle implements OnModuleDestroy {
 }
 
 /**
- * Readiness wiring (research R8). The engine check targets the selected engine's backing store:
- * Redis for `bullmq`, the database itself for `db` (no Redis client is created then).
- * Feature 003 replaces the engine indicator with `SchedulerPort.health()`.
- * The shared Prisma client comes from the global PersistenceModule (002 T036).
+ * Readiness wiring (research R8). The `engine` check is the active engine's own `check` (003
+ * FR-035): BullMQ pings Redis through its producer connection, the DB engine queries
+ * PostgreSQL. The engine comes from the global SchedulingModule, the shared Prisma client from
+ * the global PersistenceModule (002 T036). `REDIS_CLIENT` exists only with `bullmq`; the
+ * readiness check no longer uses it.
  */
 @Module({})
 export class HealthModule {
@@ -74,10 +77,10 @@ export class HealthModule {
         ...redisProviders,
         {
           provide: HEALTH_INDICATORS,
-          inject: [PRISMA_CLIENT, { token: REDIS_CLIENT, optional: true }],
-          useFactory: (prisma: PrismaClient, redis?: Redis): HealthIndicator[] => [
+          inject: [PRISMA_CLIENT, SCHEDULER_ENGINE],
+          useFactory: (prisma: PrismaClient, engine: SchedulerEngine): HealthIndicator[] => [
             new PrismaHealthIndicator("database", prisma),
-            redis ? new RedisHealthIndicator("engine", redis) : new PrismaHealthIndicator("engine", prisma),
+            engineHealthIndicator(engine),
           ],
         },
         {

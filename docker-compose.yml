@@ -14,7 +14,7 @@ x-app-defaults: &app-defaults
     - path: .env
       required: false
   restart: unless-stopped
-  stop_grace_period: 15s # SHUTDOWN_GRACE_MS (10 s) + 5 s
+  stop_grace_period: 15s # api: SHUTDOWN_GRACE_MS (10 s) + 5 s; the worker overrides it
   volumes:
     - files:/data/files
     - uploads:/data/uploads
@@ -73,6 +73,8 @@ services:
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
+    # SHUTDOWN_GRACE_MS (worker default 30 s) + the 5 s backstop + margin (003 research R13).
+    stop_grace_period: 40s
     environment:
       <<: *app-env
 

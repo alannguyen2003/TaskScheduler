@@ -4,7 +4,8 @@ import { InvalidCronExpressionError, InvalidStateTransitionError, ScheduleInPast
 import { ExecutionSettings } from "./execution-settings.js";
 import { IdempotencyKey, RequestFingerprint, SourceName } from "./idempotency.js";
 import { TaskPayload } from "./payloads/task-payload.js";
-import { Schedule, type CreateScheduleInput } from "./schedule.js";
+import { AttemptRecord } from "./run-attempt.js";
+import { Schedule, ScheduleChange, type CreateScheduleInput } from "./schedule.js";
 import { TaskRun } from "./task-run.js";
 import { Timing } from "./timing.js";
 
@@ -207,6 +208,106 @@ describe("Schedule.resume", () => {
     const { schedule } = inStatus("paused", cronInput);
 
     expect(() => schedule.resume(afterDue)).toThrow(InvalidCronExpressionError);
+  });
+});
+
+// ---- 003 T009: live runs (data-model §1.3) -----------------------------------------------------------
+
+describe("Schedule live runs (003)", () => {
+  function withRunning(status: "active" | "paused") {
+    const { schedule, run: pending } = inStatus(status, cronInput);
+    const runningRun = TaskRun.rehydrate({
+      ...TaskRun.plan({ id: "run-running", scheduleId: "sch-1", scheduledAt: now, now }).snapshot(),
+      status: "running",
+      attemptCount: 1,
+      nextAttemptAt: null,
+    });
+    const aggregate = Schedule.rehydrate(schedule.snapshot(), [runningRun, pending]);
+    return { schedule: aggregate, pending, runningRun };
+  }
+
+  it("keeps a running run, exposes it as runningRun, and leaves it out of openRuns", () => {
+    const { schedule, pending, runningRun } = withRunning("active");
+
+    expect(schedule.runningRun).toBe(runningRun);
+    expect(schedule.openRuns).toEqual([pending]);
+    expect(schedule.liveRuns).toEqual([runningRun, pending]);
+  });
+
+  it("has no runningRun when nothing executes", () => {
+    expect(inStatus("active").schedule.runningRun).toBeNull();
+  });
+
+  it("pause withdraws only the open run and never touches the running one", () => {
+    const { schedule, pending, runningRun } = withRunning("active");
+    const before = runningRun.snapshot();
+
+    const change = schedule.pause(later);
+
+    expect(change.toWithdraw).toEqual([pending]);
+    expect(runningRun.snapshot()).toEqual(before);
+    expect(schedule.runningRun).toBe(runningRun);
+  });
+
+  it("resume handles only open runs and keeps the running one", () => {
+    const { schedule, pending, runningRun } = withRunning("paused");
+    const before = runningRun.snapshot();
+
+    const change = schedule.resume(later, nextOccurrence);
+
+    expect(change.toHandOff).toEqual([pending]);
+    expect(runningRun.snapshot()).toEqual(before);
+    expect(schedule.liveRuns).toEqual([runningRun, pending]);
+  });
+
+  it("cancel cancels only open runs; the running run is left to finish", () => {
+    const { schedule, pending, runningRun } = withRunning("active");
+
+    const change = schedule.cancel(later);
+
+    expect(change.updatedRuns).toEqual([pending]);
+    expect(runningRun.status).toBe("running");
+    expect(schedule.openRuns).toEqual([]);
+    expect(schedule.runningRun).toBe(runningRun);
+  });
+});
+
+describe("ScheduleChange helpers (003)", () => {
+  it("builds a change with every list defaulting to empty", () => {
+    expect(ScheduleChange.of({})).toEqual({
+      updatedRuns: [],
+      newRuns: [],
+      toHandOff: [],
+      toWithdraw: [],
+      newAttempts: [],
+      finishedAttempts: [],
+    });
+  });
+
+  it("is empty only when every list is empty, including the optional attempt lists", () => {
+    const { run } = inStatus("active");
+
+    expect(ScheduleChange.isEmpty(ScheduleChange.of({}))).toBe(true);
+    expect(ScheduleChange.isEmpty({ updatedRuns: [], newRuns: [], toHandOff: [], toWithdraw: [] })).toBe(
+      true,
+    );
+    expect(ScheduleChange.isEmpty(ScheduleChange.of({ toHandOff: [run] }))).toBe(false);
+    expect(
+      ScheduleChange.isEmpty(
+        ScheduleChange.of({
+          newAttempts: [
+            AttemptRecord.start({
+              id: "a",
+              runId: run.id,
+              attemptNo: 1,
+              dueAt: due,
+              startedAt: due,
+              correlationId: "c",
+            }),
+          ],
+        }),
+      ),
+    ).toBe(false);
   });
 });
 

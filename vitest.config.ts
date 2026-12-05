@@ -19,10 +19,22 @@ const swcPlugin = () =>
 
 const exclude = ["**/node_modules/**", "**/dist/**", "tooling/arch/fixtures/**"];
 
+// Each integration/e2e file starts its own PostgreSQL/Redis containers, and the outage tests stop
+// and start them. With one file per core, Docker gets slow enough that a restarted container is
+// unreachable for a minute; a few files at a time keeps container timings realistic (003 T100).
+// Vitest runs such projects as their own group, after the in-process ones.
+const CONTAINER_FILES_IN_PARALLEL = 4;
+const containerGroup = { maxWorkers: CONTAINER_FILES_IN_PARALLEL, sequence: { groupOrder: 1 } };
+
 const nodeProject = (
   name: string,
   include: string[],
-  extra: { testTimeout?: number; hookTimeout?: number } = {},
+  extra: {
+    testTimeout?: number;
+    hookTimeout?: number;
+    maxWorkers?: number;
+    sequence?: { groupOrder: number };
+  } = {},
 ): TestProjectInlineConfiguration => ({
   plugins: [swcPlugin()],
   resolve: { conditions },
@@ -35,8 +47,16 @@ export default defineConfig({
     projects: [
       nodeProject("unit", ["**/*.unit.test.ts"]),
       nodeProject("contract", ["**/*.contract.test.ts"]),
-      nodeProject("integration", ["**/*.int.test.ts"], { testTimeout: 120_000, hookTimeout: 180_000 }),
-      nodeProject("e2e", ["apps/*/test/**/*.e2e.test.ts"], { testTimeout: 120_000, hookTimeout: 180_000 }),
+      nodeProject("integration", ["**/*.int.test.ts"], {
+        testTimeout: 120_000,
+        hookTimeout: 180_000,
+        ...containerGroup,
+      }),
+      nodeProject("e2e", ["apps/*/test/**/*.e2e.test.ts"], {
+        testTimeout: 120_000,
+        hookTimeout: 180_000,
+        ...containerGroup,
+      }),
       {
         extends: "./apps/web/vite.config.ts",
         test: {

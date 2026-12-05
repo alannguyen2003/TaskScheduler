@@ -149,9 +149,11 @@ stateDiagram-v2
   pending --> running: start
   pending --> cancelled: cancel / late cron resume (PAUSED) / overlap skip / misfire skip
   running --> success: succeed
-  running --> retrying: retryable failure, attempts left
+  running --> retrying: retryable failure (incl. timeout, stalled), attempts left
   running --> failed: permanent failure or attempts exhausted
+  running --> cancelled: retryable failure after the schedule was cancelled (USER_CANCELLED)
   retrying --> running: start (next attempt)
+  retrying --> retrying: postponed while another run of the schedule is running
   retrying --> cancelled: cancel
   success --> [*]
   failed --> [*]
@@ -168,11 +170,18 @@ stateDiagram-v2
   active --> cancelled: cancel
   paused --> cancelled: cancel
   active --> completed: one-off run reached success/failed
+  paused --> completed: one-off run reached success/failed
   cancelled --> [*]
   completed --> [*]
 ```
 
 Any other transition throws `InvalidStateTransition` (→ HTTP 409).
+
+Notes from `specs/003-scheduler-engine` (research R20):
+- A paused one-off schedule whose run ends (success, or failure with no retry left) becomes `completed`.
+- A retryable failure that arrives after the schedule was cancelled ends the run as `cancelled` (`USER_CANCELLED`). The attempt is kept.
+- An attempt can end as `success`, `failed`, `timeout` or `stalled`. `stalled` (`RUN_STALLED`, retryable) is set by stalled-run recovery when the attempt's worker was lost.
+- The `Schedule` aggregate makes every execution decision: `beginAttempt`, `finishAttempt`, `recoverStalled` and `ensureNextOccurrence`. Use cases only load, decide, save and hand off.
 
 ---
 
@@ -187,21 +196,21 @@ Any other transition throws `InvalidStateTransition` (→ HTTP 409).
 | `ListSchedules` / `GetSchedule` / `ListRuns` | api | queries (filter, paginate, include attempts) |
 | `CancelSchedule` / `PauseSchedule` / `ResumeSchedule` | api | lifecycle commands |
 | `UploadFiles` | api | store uploaded files, return file references |
-| `ExecuteRun` | worker (engine callback) | claim, run executor with timeout, record outcome |
-| `HandleRunFailure` | `ExecuteRun`, `RecoverStalledRuns` | retry with backoff or fail |
-| `MaterializeNextRun` | `ExecuteRun`, `ResumeSchedule`, `ResyncScheduler` | create the next cron run |
-| `RecoverStalledRuns` | worker (periodic) | treat runs stuck in `running` as failed attempts |
-| `ResyncScheduler` | worker (startup + periodic) | re-submit pending/retrying runs to the engine; apply misfire policy |
+| `ExecuteRun` | worker (engine delivery handler) | claim the run, run the executor under the timeout, record the outcome, hand off a retry or the next occurrence |
+| `RecoverStalledRuns` | worker (periodic) | end attempts still `running` past timeout + `STALL_GRACE_MS` as `stalled`, then the normal failure rules apply |
+| `ResyncScheduler` | worker (startup + periodic) | hand off again open runs due within the lookahead; repair recurring schedules with no pending run |
+
+The failure handling and next-occurrence planning are not separate use cases (003): they are decisions of the `Schedule` aggregate (`finishAttempt`, `beginAttempt`, `ensureNextOccurrence`). Each use case runs them through one load → decide → version-guarded save loop.
 
 ### Ports
 
 | Port | Adapter(s) in `infrastructure` |
 |---|---|
-| `ScheduleRepository` (aggregate: schedule + open runs, one transaction per write), `ScheduleQueries` (read models); `TaskRunRepository`, `RunAttemptRepository` (execution, 003) | Prisma; in-memory (tests) |
+| `ScheduleRepository` (aggregate: schedule + open runs; one transaction per write, attempts included), `ScheduleQueries` (read models), `ExecutionQueries` (candidates for resync and stalled recovery, 003) | Prisma; in-memory (tests) |
 | `UploadedFileRepository`, `ImportedRecordRepository` | Prisma; in-memory (tests) |
 | `UnitOfWork` | deferred: added only if a feature needs cross-aggregate transactions (`specs/002-schedule-api`, research R6) |
 | `Hasher` | `node:crypto` SHA-256 (idempotency request fingerprint) |
-| `SchedulerPort` | `BullMqScheduler`, `DbPollingScheduler` |
+| `SchedulerPort` (producer), `SchedulerEngine` (adds the consumer half and `check`) | `BullMqScheduler`, `DbPollingScheduler` |
 | `TaskExecutorRegistry` | built in the composition root from the four executors |
 | `CronCalculator` | `cron-parser` |
 | `Clock` | system clock; `FakeClock` (tests) |
@@ -255,16 +264,22 @@ Optimistic concurrency: `version` is incremented on every state change; updates 
 ```ts
 interface ScheduledDelivery { runId: string; attempt: number; dueAt: Date; correlationId: string }
 
+// producer — injected wherever runs are handed off (api and worker)
 interface SchedulerPort {
-  // producer side — used by api and worker
   scheduleRun(d: ScheduledDelivery): Promise<void>;   // upsert per (runId, attempt): same dueAt → no-op, new dueAt → replaces
   unscheduleRun(runId: string): Promise<void>;        // best effort; ignores in-flight
-  // consumer side — used by worker only
-  start(onDue: (d: ScheduledDelivery) => Promise<void>): Promise<void>;
-  stop(): Promise<void>;                              // stop intake, await in-flight
-  health(): Promise<{ ok: boolean; detail?: string }>;
+}
+
+// engine — the composition roots bind one per SCHEDULER_ENGINE; only the worker consumes
+interface SchedulerEngine extends SchedulerPort {
+  readonly name: "bullmq" | "db";
+  start(handler: (d: ScheduledDelivery) => Promise<void>): Promise<void>; // resolve = handled, reject = redeliver later
+  stop(options: { drainMs: number }): Promise<void>;  // stop intake, drain in-flight up to drainMs
+  check(signal: AbortSignal): Promise<void>;          // readiness, same shape as a HealthIndicator
 }
 ```
+
+003 split the port in two (research R2, R20): the api only ever produces, so it depends on `SchedulerPort`. `check` reuses the 001 readiness shape instead of a separate `health()` result.
 
 The producer half (`scheduleRun`, `unscheduleRun`) ships in 002, with obligations in
 `specs/002-schedule-api/contracts/scheduler-port.md`. The consumer half ships in 003. The
@@ -275,40 +290,42 @@ The engine guarantees **at-least-once, on-time delivery**. Exactly-once *executi
 
 ### BullMQ adapter
 
-- Queue `task-runs`. `scheduleRun` → `queue.add('run', delivery, { jobId: \`${runId}_${attempt}\`, delay: max(0, dueAt − now), attempts: 1, removeOnComplete: true, removeOnFail: 1000 })`.
-  - A fixed `jobId` makes re-scheduling the same attempt with the same `dueAt` a no-op. A different `dueAt` must replace the job (remove and re-add, or change its delay). The design is settled in 003. Each attempt gets its own id because a completed job with the same id would block re-adding. Custom ids avoid `:`.
-- `unscheduleRun` → remove delayed/waiting jobs for the run.
-- Consumer: `new Worker('task-runs', job => onDue(job.data), { concurrency: WORKER_CONCURRENCY })`. Stalled jobs are re-delivered by BullMQ; the domain guard absorbs duplicates.
-- `stop` → `worker.close()`; `health` → Redis `PING`.
+- Queue `task-runs`. `scheduleRun` → `queue.add('run', delivery, { jobId: \`${runId}-a${attempt}\`, delay: max(0, dueAt − now), attempts: 1, removeOnComplete: true, removeOnFail: true })`.
+  - A fixed `jobId` makes re-scheduling the same attempt with the same `dueAt` a no-op. Any change of `dueAt` removes the job and adds it again (003 research R11), the same path for delayed and waiting jobs. An `active` job is left alone. Each attempt gets its own id. Custom ids avoid `:`.
+- `unscheduleRun` → remove the run's jobs that are not active.
+- Consumer: a `Worker` on `task-runs` with `concurrency: WORKER_CONCURRENCY`. A rejected handler moves the job back to delayed for 5 s. Stalled jobs are re-delivered by BullMQ, and the domain guard absorbs duplicates.
+- `stop` → pause intake, wait for in-flight handlers up to `drainMs`, then force-close (cut-off jobs come back after their lock expires). `check` → Redis `PING` on the producer connection.
 - Retries and cron are **not** delegated to BullMQ (`attempts: 1`, no job schedulers): the domain owns them so both engines behave the same.
 
 ### DB-polling adapter (self-built)
 
-- `scheduleRun` → `INSERT INTO scheduler_jobs … ON CONFLICT (run_id, attempt_no) DO UPDATE SET due_at = EXCLUDED.due_at` (replace semantics; an in-flight locked row is left alone).
+- `scheduleRun` → `INSERT INTO scheduler_jobs … ON CONFLICT (run_id, attempt_no) DO UPDATE SET due_at = EXCLUDED.due_at` (replace semantics; a row leased right now is left alone).
 - `unscheduleRun` → delete unlocked rows for the run.
 - Consumer loop every `DB_POLL_INTERVAL_MS`, capped by free concurrency slots:
 
 ```sql
 WITH due AS (
   SELECT id FROM scheduler_jobs
-  WHERE due_at <= now() AND (locked_until IS NULL OR locked_until < now())
+  WHERE due_at <= $now AND (locked_until IS NULL OR locked_until < $now)
   ORDER BY due_at
-  LIMIT $1
+  LIMIT $limit
   FOR UPDATE SKIP LOCKED
 )
 UPDATE scheduler_jobs j
-SET locked_by = $2, locked_until = now() + ($3 || ' milliseconds')::interval
+SET locked_by = $consumer, locked_until = $leaseEnd
 FROM due WHERE j.id = due.id
 RETURNING j.*;
 ```
 
+`$now` and `$leaseEnd` come from the application `Clock`, not from SQL `now()` (003 research R12): every time in the database is written by the application, as in 002.
+
 - After `onDue` resolves (success or handled failure) → delete the row. If the worker dies, the lease expires and the job is re-delivered.
-- `stop` → stop polling, await in-flight; `health` → `SELECT 1`.
+- `stop` → stop polling, wait for in-flight handlers up to `drainMs`; cut-off rows keep their lease and come back when it ends. `check` → `SELECT 1`.
 - Trade-off: precision is bounded by the poll interval (~1 s), and it adds load on Postgres. In return there are no extra moving parts, and it is fully explainable.
 
 ### Switching engines
 
-`SCHEDULER_ENGINE` is read once at startup. Because PostgreSQL is the source of truth, `ResyncScheduler` on worker start re-submits every `pending`/`retrying` run to the newly active engine. Switching engines loses no work.
+`SCHEDULER_ENGINE` is read once at startup. Because PostgreSQL is the source of truth, `ResyncScheduler` on worker start hands every open run of an active schedule that is due within the lookahead (2 × `RESYNC_INTERVAL_MS`) to the newly active engine. Runs due later are handed off by a later pass, still at least one interval early. Switching engines loses no work.
 
 ### Engine contract suite (runs against both adapters)
 
@@ -322,6 +339,8 @@ RETURNING j.*;
 6. A consumer crash mid-delivery → re-delivery after lease/stall timeout.
 7. `stop()` waits for in-flight deliveries.
 8. Scheduled deliveries survive a process restart.
+
+The full suite (E1–E13 in `specs/003-scheduler-engine/contracts/scheduler-engine.md`) also covers redelivery after a rejected handler, the drain limit on `stop`, `check`, and backing-store outages. It runs against both adapters.
 
 ---
 
@@ -339,7 +358,8 @@ RETURNING j.*;
 
 1. Engine calls `onDue(delivery)` → `ExecuteRun`.
 2. **Pre-checks**: load the run; if the schedule is not `active` or the run is not `pending`/`retrying`, ack and skip.
-3. **Overlap policy**: if another run of the same schedule is `running` and `OVERLAP_POLICY=skip`, cancel this run (reason `OVERLAP_SKIPPED`), materialize the next cron run, and stop.
+3. **Overlap**: if another run of the same recurring schedule is `running`, a first attempt is cancelled (reason `OVERLAP_SKIPPED`) and the next occurrence is planned. A retry is not dropped: it is postponed by its backoff and handed off again (003 clarification 1). There is no `OVERLAP_POLICY` setting; overlapping occurrences are always skipped.
+   **Misfire**: a recurring first attempt that starts later than `MISFIRE_THRESHOLD_MS` after its time is skipped (`MISFIRE_SKIPPED`) under `MISFIRE_POLICY=skip`, and runs under `fire_once`. This is checked only here, at start time (003 clarification 2).
 4. **Guard**: compare-and-set the status to `running` (`version` check). Losing the race → skip quietly.
 5. Record the `RunAttempt` start with a new correlation id; `lagMs = startedAt − dueAt`. Cron schedule and first attempt → `MaterializeNextRun` now, so a long run doesn't delay the next fire.
 6. Look up the executor by type; run it with `AbortSignal.timeout(timeoutMs)`.
@@ -352,6 +372,7 @@ RETURNING j.*;
 - `retryable && attemptCount < maxAttempts` → `run.markRetrying(nextAttemptAt = now + RetryPolicy.nextDelay(attempt))` → `scheduleRun({ attempt: attempt + 1, dueAt: nextAttemptAt })`.
 - Otherwise → `run.fail(error)`; a one-off schedule → `completed`.
 - Timeout → `TaskError { code: 'TASK_TIMEOUT', retryable: true }`.
+- A retryable failure while the schedule is paused keeps the run `retrying` but holds it (no hand-off until resume). If the schedule was cancelled meanwhile, the run becomes `cancelled` (`USER_CANCELLED`) and the attempt is kept (003 clarification 4).
 
 ### Cancel / pause / resume
 
@@ -372,14 +393,20 @@ RETURNING j.*;
 ### Recovery, resync and misfire (worker, periodic)
 
 - `RecoverStalledRuns` every `RESYNC_INTERVAL_MS`: a run `running` longer than `timeout + STALL_GRACE_MS` → failed attempt `RUN_STALLED` (retryable) → failure flow.
-- `ResyncScheduler` on startup and every `RESYNC_INTERVAL_MS`: re-submit `pending`/`retrying` runs (idempotent). A run overdue by more than `MISFIRE_THRESHOLD_MS`:
-  - `fire_once` → deliver now.
-  - `skip` → cancel with reason `MISFIRE_SKIPPED` and materialize the next fire.
-  - Because only one future run per cron schedule exists at a time, a long outage collapses into a single catch-up run.
+- `ResyncScheduler` on startup (in the background, delivery is not blocked) and every `RESYNC_INTERVAL_MS`:
+  - hands off again the `pending`/`retrying` runs of active schedules due within 2 × `RESYNC_INTERVAL_MS`, paged by run id (idempotent);
+  - repairs active recurring schedules that have no `pending` run by planning their next occurrence.
+- Misfire is not applied here but at start time (§7 Execute, step 3). Because only one future run per cron schedule exists at a time, a long outage collapses into a single catch-up run.
 
 ### Graceful shutdown
 
-On `SIGTERM`: api stops accepting requests and drains. The worker calls `scheduler.stop()` (no new intake, awaits in-flight runs bounded by their timeouts), then closes the DB/Redis connections.
+On `SIGTERM`: api stops accepting requests and drains. The worker (003 research R13):
+1. `engine.stop({ drainMs: SHUTDOWN_GRACE_MS })`: no new intake; in-flight attempts may finish until the limit;
+2. stops the periodic jobs (a running pass finishes);
+3. stops the heartbeat;
+4. closes the DB/Redis connections.
+
+The forced exit fires only at `SHUTDOWN_GRACE_MS` + 5 s, so a drain that uses up its time still exits 0. Attempts cut off stay `running`, and stalled recovery picks them up later. The worker's `SHUTDOWN_GRACE_MS` default is 30 s (the api keeps 10 s), and compose gives the worker `stop_grace_period: 40s`.
 
 ---
 
@@ -417,12 +444,12 @@ On `SIGTERM`: api stops accepting requests and drains. The worker calls `schedul
 | `TIMEOUT_FILE_READ_MS`, `TIMEOUT_FILE_IMPORT_MS`, `TIMEOUT_FORM_FILL_MS`, `TIMEOUT_EMAIL_MS` | `10000`, `60000`, `5000`, `15000` |
 | `STALL_GRACE_MS`, `RESYNC_INTERVAL_MS` | `30000`, `60000` |
 | `MISFIRE_POLICY`, `MISFIRE_THRESHOLD_MS` | `fire_once`, `60000` |
-| `OVERLAP_POLICY` | `skip` |
 | `DEFAULT_TIMEZONE` | `Asia/Ho_Chi_Minh` |
 | `FILES_BASE_DIR`, `UPLOADS_DIR` | `/data/files`, `/data/uploads` (shared volume api ↔ worker) |
 | `MAX_UPLOAD_MB`, `MAX_IMPORT_FILES` | `10`, `20` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | `mailpit`, `1025`, `scheduler@local.test` |
 | `LOG_LEVEL` | `info` |
+| `SHUTDOWN_GRACE_MS` | api `10000`, worker `30000` |
 
 Each variable is introduced by the feature that first reads it. The authoritative list per
 feature is in `specs/NNN-*/contracts/configuration.md`. `CORS_ORIGIN` is not used: the web app
@@ -432,7 +459,7 @@ reaches the API same-origin, through the Vite dev proxy and through nginx in com
 ### Health
 
 - `GET /health` → process alive (no dependency checks).
-- `GET /ready` → DB reachable **and** `scheduler.health()` for the active engine. `503` otherwise.
+- `GET /ready` → DB reachable **and** the active engine's `check` (Redis `PING` for `bullmq`, `SELECT 1` for `db`). `503` otherwise.
 
 ---
 

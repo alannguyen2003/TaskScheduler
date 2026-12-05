@@ -1,6 +1,8 @@
 // Database schema (research R11). Feature 002 adds schedules, task_runs and run_attempts
 // (specs/002-schedule-api/data-model.md §3). The connection URL lives in prisma.config.ts (Prisma 7).
 // CHECK constraints Prisma cannot model are added by hand in migration 0001_schedules.
+// Feature 003 adds scheduler_jobs (DB-polling engine) and, by hand in 0002_execution, two CHECKs
+// and two partial unique indexes on task_runs (specs/003-scheduler-engine/data-model.md §3).
 // Prisma models never leave packages/infrastructure: mappers convert them (Constitution I).
 
 generator client {
@@ -131,4 +133,22 @@ model RunAttempt {
 
   @@unique([runId, attemptNo])
   @@map("run_attempts")
+}
+
+/// A due delivery of the DB-polling engine (003). Engine bookkeeping only: never read by the
+/// application, and rebuilt by resync if lost (research R12). run_id is not a foreign key.
+model SchedulerJob {
+  id            String    @id @db.Uuid
+  runId         String    @map("run_id")
+  attemptNo     Int       @map("attempt_no")
+  dueAt         DateTime  @map("due_at") @db.Timestamptz(3)
+  correlationId String    @map("correlation_id")
+  lockedBy      String?   @map("locked_by")
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([runId, attemptNo])
+  @@index([dueAt])
+  @@map("scheduler_jobs")
 }

@@ -15,7 +15,7 @@ import {
 } from "@sta/domain";
 import { IdempotencyKeyTakenError } from "../../ports/schedule-repository.js";
 import { toSummary, type ScheduleSummary } from "../../read-models/schedule-views.js";
-import { currentCorrelationId, handOff } from "./handoff.js";
+import { currentCorrelationId, handOff } from "../shared/handoff.js";
 import type { ScheduleDeps, ScheduleUseCaseOptions } from "./schedule-deps.js";
 import type { DraftTiming, ScheduleDraft } from "./schedule-draft.js";
 

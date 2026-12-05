@@ -1,9 +1,9 @@
 import type { Clock } from "../ports/clock.js";
 import type { HealthIndicator } from "../ports/health-indicator.js";
 import type { Logger } from "../ports/logger.js";
+import type { EngineName } from "../ports/scheduler.js";
 
 export type CheckStatus = "ok" | "down";
-export type EngineName = "bullmq" | "db";
 
 export interface ReadinessResult {
   readonly ready: boolean;

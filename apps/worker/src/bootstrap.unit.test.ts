@@ -1,7 +1,20 @@
 import "reflect-metadata";
 import { Test } from "@nestjs/testing";
-import { CORRELATION_CONTEXT, HEALTH_INDICATORS, LOGGER } from "@sta/application";
-import { InMemoryLogger, StubHealthIndicator } from "@sta/application/testing";
+import {
+  CLOCK,
+  CORRELATION_CONTEXT,
+  HEALTH_INDICATORS,
+  LOGGER,
+  ExecuteRun,
+  RecoverStalledRuns,
+  ResyncScheduler,
+  SCHEDULER_ENGINE,
+  type ResyncTrigger,
+  type DeliveryHandler,
+  type ScheduledDelivery,
+  type SchedulerEngine,
+} from "@sta/application";
+import { FakeClock, InMemoryLogger, StubHealthIndicator } from "@sta/application/testing";
 import { AlsCorrelationContext, PinoLogger, type WorkerConfig } from "@sta/infrastructure";
 import { describe, expect, it } from "vitest";
 import { EventEmitter } from "node:events";
@@ -19,7 +32,76 @@ const config: WorkerConfig = Object.freeze({
   readinessCheckTimeoutMs: 300,
   shutdownGraceMs: 10_000,
   heartbeatFile: "/tmp/sta-test.heartbeat",
+  workerConcurrency: 5,
+  retryBaseDelayMs: 2000,
+  retryMaxDelayMs: 60_000,
+  stallGraceMs: 30_000,
+  resyncIntervalMs: 60_000,
+  misfirePolicy: "fire_once",
+  misfireThresholdMs: 60_000,
+  dbPollIntervalMs: 1000,
+  dbLeaseMs: 60_000,
 });
+
+/** Records the lifecycle calls the bootstrap makes, in order, into a shared journal. */
+class RecordingEngine implements SchedulerEngine {
+  readonly name = "db" as const;
+  handler: DeliveryHandler | undefined;
+
+  constructor(private readonly journal: string[] = []) {}
+
+  scheduleRun(_delivery: ScheduledDelivery): Promise<void> {
+    return Promise.resolve();
+  }
+
+  unscheduleRun(_runId: string): Promise<void> {
+    return Promise.resolve();
+  }
+
+  start(handler: DeliveryHandler): Promise<void> {
+    this.handler = handler;
+    this.journal.push("engine.start");
+    return Promise.resolve();
+  }
+
+  stop(options: { readonly drainMs: number }): Promise<void> {
+    this.journal.push(`engine.stop(${options.drainMs})`);
+    return Promise.resolve();
+  }
+
+  check(_signal: AbortSignal): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+/** Stands in for `ResyncScheduler`: records each pass with its trigger and correlation id. */
+class FakeResync {
+  readonly passes: { trigger: ResyncTrigger; correlationId: string | undefined }[] = [];
+
+  constructor(
+    private readonly journal: string[] = [],
+    private readonly correlation?: { currentId(): string | undefined },
+  ) {}
+
+  execute(trigger: ResyncTrigger): Promise<{ handedOff: number; repaired: number }> {
+    this.passes.push({ trigger, correlationId: this.correlation?.currentId() });
+    this.journal.push(`resync(${trigger})`);
+    return Promise.resolve({ handedOff: 0, repaired: 0 });
+  }
+}
+
+/** Stands in for `RecoverStalledRuns`. */
+class FakeRecovery {
+  passes = 0;
+
+  constructor(private readonly journal: string[] = []) {}
+
+  execute(): Promise<{ recovered: number }> {
+    this.passes += 1;
+    this.journal.push("recovery");
+    return Promise.resolve({ recovered: 0 });
+  }
+}
 
 const memoryWriter: HeartbeatWriter = { write: () => Promise.resolve(), remove: () => Promise.resolve() };
 const testDeps = (): WorkerDeps => ({
@@ -28,13 +110,23 @@ const testDeps = (): WorkerDeps => ({
   heartbeatWriter: memoryWriter,
 });
 
-async function workerWith(database: StubHealthIndicator["mode"], engine: StubHealthIndicator["mode"]) {
+async function workerWith(
+  database: StubHealthIndicator["mode"],
+  engine: StubHealthIndicator["mode"],
+  schedulerEngine: SchedulerEngine = new RecordingEngine(),
+) {
   const logger = new InMemoryLogger();
   const app = await Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
     .overrideProvider(LOGGER)
     .useValue(logger)
     .overrideProvider(HEALTH_INDICATORS)
     .useValue([new StubHealthIndicator("database", database), new StubHealthIndicator("engine", engine)])
+    .overrideProvider(SCHEDULER_ENGINE)
+    .useValue(schedulerEngine)
+    .overrideProvider(ResyncScheduler)
+    .useValue(new FakeResync())
+    .overrideProvider(RecoverStalledRuns)
+    .useValue(new FakeRecovery())
     .compile();
   return { app, logger };
 }
@@ -74,6 +166,12 @@ describe("startWorker readiness probe (T054)", { timeout: 20_000 }, () => {
       .useValue(context)
       .overrideProvider(HEALTH_INDICATORS)
       .useValue([new StubHealthIndicator("database", "up"), new StubHealthIndicator("engine", "up")])
+      .overrideProvider(SCHEDULER_ENGINE)
+      .useValue(new RecordingEngine())
+      .overrideProvider(ResyncScheduler)
+      .useValue(new FakeResync())
+      .overrideProvider(RecoverStalledRuns)
+      .useValue(new FakeRecovery())
       .compile();
 
     const handle = await startWorker(app, config, { version: "1.2.3" }, testDeps());
@@ -127,5 +225,224 @@ describe("startWorker readiness probe (T054)", { timeout: 20_000 }, () => {
       dependencies: { database: "down", engine: "down" },
     });
     await handle.shutdown("test");
+  });
+
+  // 003 T059 — the engine consumes with ExecuteRun once the worker is ready, and stops first.
+  it("starts the engine with ExecuteRun after app.ready, and stops it before the heartbeat on shutdown", async () => {
+    const journal: string[] = [];
+    const engine = new RecordingEngine(journal);
+    const { app, logger } = await workerWith("up", "up", engine);
+    const deps: WorkerDeps = {
+      processLike: new EventEmitter(),
+      exit: () => undefined,
+      heartbeatWriter: {
+        write: () => Promise.resolve(),
+        remove: () => {
+          journal.push("heartbeat.stop");
+          return Promise.resolve();
+        },
+      },
+    };
+
+    const handle = await startWorker(app, config, { version: "1.2.3" }, deps);
+
+    const events = logger.entries.map((entry) => entry.event);
+    expect(events.indexOf("engine.started")).toBeGreaterThan(events.indexOf("app.ready"));
+    expect(logger.byEvent("engine.started")[0]?.fields).toMatchObject({ engine: "db", concurrency: 5 });
+    expect(engine.handler).toBe(app.get(ExecuteRun).execute);
+
+    await handle.shutdown("SIGTERM");
+    expect(journal).toEqual(["engine.start", `engine.stop(${config.shutdownGraceMs})`, "heartbeat.stop"]);
+  });
+
+  // 003 T083 — a background startup resync once the engine consumes, then periodic resync and
+  // stalled recovery every RESYNC_INTERVAL_MS, each pass in its own correlation scope.
+  it("runs a startup resync after engine.started, then resync and recovery every interval", async () => {
+    const journal: string[] = [];
+    const clock = new FakeClock("2026-12-04T10:00:00.000Z");
+    const context = new AlsCorrelationContext();
+    const resync = new FakeResync(journal, context);
+    const recovery = new FakeRecovery(journal);
+    const logger = new InMemoryLogger();
+    const app = await Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
+      .overrideProvider(LOGGER)
+      .useValue(logger)
+      .overrideProvider(CLOCK)
+      .useValue(clock)
+      .overrideProvider(CORRELATION_CONTEXT)
+      .useValue(context)
+      .overrideProvider(HEALTH_INDICATORS)
+      .useValue([new StubHealthIndicator("database", "up"), new StubHealthIndicator("engine", "up")])
+      .overrideProvider(SCHEDULER_ENGINE)
+      .useValue(new RecordingEngine(journal))
+      .overrideProvider(ResyncScheduler)
+      .useValue(resync)
+      .overrideProvider(RecoverStalledRuns)
+      .useValue(recovery)
+      .compile();
+
+    const handle = await startWorker(app, config, { version: "1.2.3" }, testDeps());
+    await clock.advance(0);
+
+    expect(journal).toEqual(["engine.start", "resync(startup)"]);
+    await clock.advance(config.resyncIntervalMs - 1);
+    expect(journal).toHaveLength(2);
+    await clock.advance(1);
+    expect(journal.slice(2).sort()).toEqual(["recovery", "resync(periodic)"]);
+    await clock.advance(config.resyncIntervalMs);
+    expect(resync.passes.map((pass) => pass.trigger)).toEqual(["startup", "periodic", "periodic"]);
+    expect(recovery.passes).toBe(2);
+
+    const scopes = resync.passes.map((pass) => pass.correlationId);
+    expect(scopes.every((id) => typeof id === "string" && id !== "")).toBe(true);
+    expect(new Set(scopes).size).toBe(scopes.length);
+
+    await handle.shutdown("SIGTERM");
+    await clock.advance(config.resyncIntervalMs * 3);
+    expect(resync.passes).toHaveLength(3);
+    expect(recovery.passes).toBe(2);
+  });
+});
+
+// 003 T094 — shutdown order and limits (research R13, FR-030, SC-010).
+describe("startWorker shutdown (US6)", { timeout: 20_000 }, () => {
+  const GRACE = config.shutdownGraceMs;
+
+  /** An engine whose `stop` drains for `drainFor(drainMs)` ms on the fake clock, or never. */
+  class DrainingEngine extends RecordingEngine {
+    constructor(
+      journal: string[],
+      private readonly clock: FakeClock,
+      private readonly drainFor: (drainMs: number) => number | "never",
+    ) {
+      super(journal);
+    }
+
+    override async stop(options: { readonly drainMs: number }): Promise<void> {
+      await super.stop(options);
+      const ms = this.drainFor(options.drainMs);
+      if (ms === "never") return new Promise<void>(() => {});
+      await this.clock.delay(ms);
+    }
+  }
+
+  /** A resync whose periodic pass can be held open by the test. */
+  class HeldResync extends FakeResync {
+    hold: Promise<void> | undefined;
+
+    override async execute(trigger: ResyncTrigger) {
+      const result = await super.execute(trigger);
+      if (trigger === "periodic" && this.hold) await this.hold;
+      return result;
+    }
+  }
+
+  async function shutdownHarness(options: {
+    drainFor?: (drainMs: number) => number | "never";
+    removeHeartbeat?: () => Promise<void>;
+  }) {
+    const journal: string[] = [];
+    const exits: number[] = [];
+    const clock = new FakeClock("2026-12-04T10:00:00.000Z");
+    const resync = new HeldResync(journal);
+    const logger = new InMemoryLogger();
+    const app = await Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
+      .overrideProvider(LOGGER)
+      .useValue(logger)
+      .overrideProvider(CLOCK)
+      .useValue(clock)
+      .overrideProvider(HEALTH_INDICATORS)
+      .useValue([new StubHealthIndicator("database", "up"), new StubHealthIndicator("engine", "up")])
+      .overrideProvider(SCHEDULER_ENGINE)
+      .useValue(new DrainingEngine(journal, clock, options.drainFor ?? (() => 0)))
+      .overrideProvider(ResyncScheduler)
+      .useValue(resync)
+      .overrideProvider(RecoverStalledRuns)
+      .useValue(new FakeRecovery(journal))
+      .compile();
+    const closeApp = app.close.bind(app);
+    app.close = async () => {
+      journal.push("app.close");
+      await closeApp();
+    };
+    const handle = await startWorker(
+      app,
+      config,
+      { version: "1.2.3" },
+      {
+        processLike: new EventEmitter(),
+        exit: (code) => void exits.push(code),
+        heartbeatWriter: {
+          write: () => Promise.resolve(),
+          remove: async () => {
+            journal.push("heartbeat.stop");
+            await options.removeHeartbeat?.();
+          },
+        },
+      },
+    );
+    await clock.advance(0);
+    journal.splice(0); // keep only what the shutdown does
+    return { journal, exits, clock, resync, logger, handle };
+  }
+
+  it("an idle worker stops the engine, the periodic jobs, the heartbeat, then the app, and exits 0 at once", async () => {
+    const { journal, exits, handle, logger } = await shutdownHarness({});
+
+    await handle.shutdown("SIGTERM");
+
+    expect(journal).toEqual([`engine.stop(${GRACE})`, "heartbeat.stop", "app.close"]);
+    expect(exits).toEqual([0]);
+    expect(logger.byEvent("app.shutdown_completed")[0]?.fields).toMatchObject({
+      durationMs: 0,
+      forced: false,
+    });
+  });
+
+  it("waits for a running periodic pass after the engine stops, before the heartbeat", async () => {
+    const { journal, exits, clock, resync, handle } = await shutdownHarness({});
+    let release!: () => void;
+    resync.hold = new Promise<void>((resolve) => (release = resolve));
+    await clock.advance(config.resyncIntervalMs); // a periodic resync pass starts and is held
+    journal.splice(0);
+
+    const stopping = handle.shutdown("SIGTERM");
+    await clock.advance(0);
+    expect(journal).toEqual([`engine.stop(${GRACE})`]);
+
+    release();
+    await stopping;
+    expect(journal).toEqual([`engine.stop(${GRACE})`, "heartbeat.stop", "app.close"]);
+    expect(exits).toEqual([0]);
+  });
+
+  it("exits 0 when the drain hits its limit (SHUTDOWN_GRACE_MS)", async () => {
+    const { exits, clock, handle, logger } = await shutdownHarness({ drainFor: (drainMs) => drainMs });
+
+    const stopping = handle.shutdown("SIGTERM");
+    await clock.advance(0); // the engine's drain timer starts
+    await clock.advance(GRACE);
+    await stopping;
+
+    expect(exits).toEqual([0]);
+    expect(logger.byEvent("app.shutdown_completed")[0]?.fields).toMatchObject({
+      durationMs: GRACE,
+      forced: false,
+    });
+  });
+
+  it("forces exit 1 at SHUTDOWN_GRACE_MS + 5 s when a later step hangs", async () => {
+    const { exits, clock, handle, logger } = await shutdownHarness({
+      removeHeartbeat: () => new Promise<void>(() => {}),
+    });
+
+    const stopping = handle.shutdown("SIGTERM");
+    await clock.advance(GRACE + 4999);
+    expect(exits).toEqual([]);
+    await clock.advance(1);
+    await stopping;
+
+    expect(exits).toEqual([1]);
+    expect(logger.byEvent("app.shutdown_completed")[0]?.fields).toMatchObject({ forced: true });
   });
 });

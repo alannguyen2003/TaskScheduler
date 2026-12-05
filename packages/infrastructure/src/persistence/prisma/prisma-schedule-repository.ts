@@ -6,17 +6,21 @@ import {
 } from "@sta/application";
 import { OPEN_RUN_STATUSES, type Schedule, type ScheduleChange, type TaskRun } from "@sta/domain";
 import { Prisma, type PrismaClient } from "./generated/client.js";
+import { attemptFinishChanges, attemptToRow } from "./run-attempt.mapper.js";
 import { scheduleFromRow, scheduleToRow } from "./schedule.mapper.js";
 import { taskRunChanges, taskRunFromRow, taskRunToRow } from "./task-run.mapper.js";
 
-const openRuns = { where: { status: { in: [...OPEN_RUN_STATUSES] } } } satisfies Prisma.Schedule$runsArgs;
+/** The runs an aggregate holds: open ones and the one executing (003 research R3). */
+const liveRuns = {
+  where: { status: { in: [...OPEN_RUN_STATUSES, "running"] } },
+} satisfies Prisma.Schedule$runsArgs;
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
 /**
- * `ScheduleRepository` on PostgreSQL (research R6). Each call is one transaction; every guarding
+ * `ScheduleRepository` on PostgreSQL (002 research R6, 003 research R3). Each call is one transaction; every guarding
  * write is conditional on the state it was decided from (Constitution III). Timestamps come from
  * the entities, never from database defaults.
  */
@@ -46,18 +50,28 @@ export class PrismaScheduleRepository implements ScheduleRepository {
   }
 
   async findById(id: string): Promise<Schedule | null> {
-    const row = await this.prisma.schedule.findUnique({ where: { id }, include: { runs: openRuns } });
+    const row = await this.prisma.schedule.findUnique({ where: { id }, include: { runs: liveRuns } });
     return row ? scheduleFromRow(row, row.runs.map(taskRunFromRow)) : null;
   }
 
   async findByIdempotencyKey(key: string): Promise<Schedule | null> {
     const row = await this.prisma.schedule.findUnique({
       where: { idempotencyKey: key },
-      include: { runs: openRuns },
+      include: { runs: liveRuns },
     });
     return row ? scheduleFromRow(row, row.runs.map(taskRunFromRow)) : null;
   }
 
+  async findByRunId(runId: string): Promise<Schedule | null> {
+    const run = await this.prisma.taskRun.findUnique({ where: { id: runId }, select: { scheduleId: true } });
+    return run ? this.findById(run.scheduleId) : null;
+  }
+
+  /**
+   * Write order (003 data-model §3.3): the schedule, run updates, run inserts, attempt inserts,
+   * attempt updates. Updates come before inserts so the partial unique indexes on `task_runs`
+   * never see two pending or two running runs mid-transaction.
+   */
   save(schedule: Schedule, change: ScheduleChange, expectedVersion: number): Promise<SaveResult> {
     const props = schedule.snapshot();
     return this.prisma.$transaction(async (tx) => {
@@ -70,13 +84,20 @@ export class PrismaScheduleRepository implements ScheduleRepository {
       const skippedRunIds: string[] = [];
       for (const run of change.updatedRuns) {
         const result = await tx.taskRun.updateMany({
-          where: { id: run.id, status: { in: [...OPEN_RUN_STATUSES] } },
+          where: { id: run.id, version: run.loadedVersion },
           data: taskRunChanges(run),
         });
         if (result.count === 0) skippedRunIds.push(run.id);
       }
       if (change.newRuns.length > 0) {
         await tx.taskRun.createMany({ data: change.newRuns.map(taskRunToRow) });
+      }
+      const newAttempts = change.newAttempts ?? [];
+      if (newAttempts.length > 0) {
+        await tx.runAttempt.createMany({ data: newAttempts.map(attemptToRow) });
+      }
+      for (const attempt of change.finishedAttempts ?? []) {
+        await tx.runAttempt.updateMany({ where: { id: attempt.id }, data: attemptFinishChanges(attempt) });
       }
       return { skippedRunIds };
     });

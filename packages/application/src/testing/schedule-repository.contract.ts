@@ -1,17 +1,25 @@
-import { Schedule, TaskRun, type RunStatus } from "@sta/domain";
+import { AttemptRecord, Schedule, ScheduleChange, TaskRun, type RunStatus } from "@sta/domain";
 import {
   ConcurrentModificationError,
   IdempotencyKeyTakenError,
   type ScheduleRepository,
 } from "../ports/schedule-repository.js";
+import { buildRetryingRun, buildRunningRun, type SeededExecution } from "./execution-builders.js";
 import { buildSchedule, nextTestId } from "./schedule-builders.js";
 import type { TestApi } from "./test-api.js";
 
 export interface ScheduleRepositoryFixture {
   readonly repository: ScheduleRepository;
-  /** Changes a stored run's status directly, as feature 003's worker would. */
+  /**
+   * Changes a stored run's status directly and bumps its version, as a concurrent write by
+   * another worker would (003 research R3).
+   */
   readonly forceRunStatus: (runId: string, status: RunStatus) => Promise<void>;
   readonly runStatus: (runId: string) => Promise<RunStatus | undefined>;
+  /** Stores a run with its attempt rows as given, for a schedule already inserted (003). */
+  readonly seed: (execution: SeededExecution) => Promise<void>;
+  /** A run's stored attempts, by attempt number (003). */
+  readonly attempts: (runId: string) => Promise<readonly AttemptRecord[]>;
 }
 
 export interface ScheduleRepositoryHarness {
@@ -19,6 +27,7 @@ export interface ScheduleRepositoryHarness {
   readonly make: () => Promise<ScheduleRepositoryFixture>;
 }
 
+const earlier = new Date("2026-12-04T09:00:00.000Z");
 const later = new Date("2026-12-04T10:30:00.000Z");
 const nextDue = new Date("2026-12-06T01:00:00.000Z");
 
@@ -136,7 +145,9 @@ export function describeScheduleRepositoryContract(
       t.expect(await runStatus(fresh.id)).toBeUndefined();
     });
 
-    t.it("skips a run that is no longer open and reports it", async () => {
+    // 003: rewritten from 002's "skips a run that is no longer open" (approved): run writes are
+    // now guarded by the run's loaded version, not by its status (003 research R3).
+    t.it("skips a run whose stored version moved on since it was loaded, and reports it", async () => {
       const { repository, forceRunStatus, runStatus } = await harness.make();
       const { schedule, run } = buildSchedule();
       await repository.insert(schedule, run);
@@ -144,7 +155,7 @@ export function describeScheduleRepositoryContract(
       const held = loaded?.openRuns[0];
       if (!loaded || !held) throw new Error("not loaded");
 
-      await forceRunStatus(run.id, "running");
+      await forceRunStatus(run.id, "running"); // a concurrent write: bumps the run's version
       held.cancel("USER_CANCELLED", later);
       const updated = Schedule.rehydrate(
         { ...loaded.snapshot(), status: "cancelled", updatedAt: later, version: 1 },
@@ -157,6 +168,176 @@ export function describeScheduleRepositoryContract(
       t.expect(result.skippedRunIds).toEqual([run.id]);
       t.expect(await runStatus(run.id)).toBe("running");
       t.expect((await repository.findById(schedule.id))?.status).toBe("cancelled");
+    });
+
+    // ---- 003: live runs, attempts, version guard -------------------------------------------------
+
+    t.it("loads live runs, including a running one, by schedule id and by run id", async () => {
+      const { repository, seed } = await harness.make();
+      const { schedule, run } = buildSchedule({ cron: { expr: "0 * * * *", timezone: "UTC" } });
+      await repository.insert(schedule, run);
+      const executing = buildRunningRun(schedule.id, { scheduledAt: earlier, currentAt: earlier });
+      await seed(executing);
+
+      const byId = await repository.findById(schedule.id);
+      const byRun = await repository.findByRunId(executing.run.id);
+      const byPending = await repository.findByRunId(run.id);
+
+      t.expect(byId?.runningRun?.snapshot()).toEqual(executing.run);
+      t.expect(byId?.openRuns.map((r) => r.id)).toEqual([run.id]);
+      t.expect(byId?.liveRuns).toHaveLength(2);
+      t.expect(byRun?.id).toBe(schedule.id);
+      t.expect(byRun?.runningRun?.id).toBe(executing.run.id);
+      t.expect(byPending?.id).toBe(schedule.id);
+      t.expect(await repository.findByRunId(nextTestId())).toBe(null);
+    });
+
+    t.it("does not load finished runs into the aggregate, even by their own id", async () => {
+      const { repository, seed } = await harness.make();
+      const { schedule, run } = buildSchedule();
+      await repository.insert(schedule, run);
+      const failed = buildRetryingRun(schedule.id, { scheduledAt: earlier });
+      await seed({
+        run: { ...failed.run, status: "failed", nextAttemptAt: null },
+        attempts: failed.attempts,
+      });
+
+      const found = await repository.findByRunId(failed.run.id);
+
+      t.expect(found?.id).toBe(schedule.id);
+      t.expect(found?.liveRuns.map((r) => r.id)).toEqual([run.id]);
+    });
+
+    t.it("claims a run and materialises the next one in one save (one running, one pending)", async () => {
+      const { repository, runStatus, attempts } = await harness.make();
+      const { schedule, run } = buildSchedule({ cron: { expr: "0 * * * *", timezone: "UTC" } });
+      await repository.insert(schedule, run);
+      const loaded = await repository.findById(schedule.id);
+      const pending = loaded?.openRuns[0];
+      if (!loaded || !pending) throw new Error("not loaded");
+
+      const dueAt = pending.scheduledAt;
+      pending.start(1, later);
+      const attempt = AttemptRecord.start({
+        id: nextTestId(),
+        runId: pending.id,
+        attemptNo: 1,
+        dueAt,
+        startedAt: later,
+        correlationId: "corr-claim",
+      });
+      const next = TaskRun.plan({
+        id: nextTestId(),
+        scheduleId: schedule.id,
+        scheduledAt: nextDue,
+        now: later,
+      });
+      const updated = Schedule.rehydrate({ ...loaded.snapshot(), version: loaded.version + 1 }, [
+        pending,
+        next,
+      ]);
+      const change = ScheduleChange.of({
+        updatedRuns: [pending],
+        newRuns: [next],
+        toHandOff: [next],
+        newAttempts: [attempt],
+      });
+
+      const result = await repository.save(updated, change, loaded.version);
+
+      t.expect(result.skippedRunIds).toEqual([]);
+      t.expect(await runStatus(pending.id)).toBe("running");
+      t.expect(await runStatus(next.id)).toBe("pending");
+      t.expect(await attempts(pending.id)).toEqual([attempt]);
+      const after = await repository.findById(schedule.id);
+      t.expect(after?.version).toBe(loaded.version + 1);
+      t.expect(after?.runningRun?.snapshot()).toEqual(pending.snapshot());
+    });
+
+    t.it(
+      "finishes a running run and its attempt, which 002's open-only rule would have refused",
+      async () => {
+        const { repository, seed, runStatus, attempts } = await harness.make();
+        const { schedule, run } = buildSchedule({ cron: { expr: "0 * * * *", timezone: "UTC" } });
+        await repository.insert(schedule, run);
+        const executing = buildRunningRun(schedule.id, {
+          scheduledAt: earlier,
+          currentAt: earlier,
+          attemptNo: 2,
+        });
+        await seed(executing);
+        const loaded = await repository.findByRunId(executing.run.id);
+        const running = loaded?.runningRun;
+        const open = executing.attempts.at(-1);
+        if (!loaded || !running || !open) throw new Error("not loaded");
+
+        running.succeed({ ok: true }, later);
+        const finished = AttemptRecord.finish(open, { at: later, outcome: "success" });
+        const updated = Schedule.rehydrate({ ...loaded.snapshot(), version: loaded.version + 1 }, [
+          ...loaded.openRuns,
+        ]);
+        const change = ScheduleChange.of({ updatedRuns: [running], finishedAttempts: [finished] });
+
+        const result = await repository.save(updated, change, loaded.version);
+
+        t.expect(result.skippedRunIds).toEqual([]);
+        t.expect(await runStatus(running.id)).toBe("success");
+        t.expect(await attempts(running.id)).toEqual([executing.attempts[0], finished]);
+        t.expect((await repository.findById(schedule.id))?.runningRun).toBe(null);
+      },
+    );
+
+    t.it("skips a finish that lost to a concurrent write on the run, keeping the attempt open", async () => {
+      const { repository, seed, forceRunStatus, runStatus, attempts } = await harness.make();
+      const { schedule, run } = buildSchedule();
+      await repository.insert(schedule, run);
+      const executing = buildRunningRun(schedule.id, { scheduledAt: earlier, currentAt: earlier });
+      await seed(executing);
+      const loaded = await repository.findByRunId(executing.run.id);
+      const running = loaded?.runningRun;
+      if (!loaded || !running) throw new Error("not loaded");
+
+      await forceRunStatus(running.id, "failed"); // e.g. stall recovery won
+      running.succeed({ ok: true }, later);
+      const updated = Schedule.rehydrate({ ...loaded.snapshot(), version: loaded.version + 1 }, [
+        ...loaded.openRuns,
+      ]);
+
+      const result = await repository.save(
+        updated,
+        ScheduleChange.of({ updatedRuns: [running] }),
+        loaded.version,
+      );
+
+      t.expect(result.skippedRunIds).toEqual([running.id]);
+      t.expect(await runStatus(running.id)).toBe("failed");
+      t.expect(await attempts(running.id)).toEqual(executing.attempts);
+    });
+
+    t.it("refuses a stale schedule version without writing runs or attempts", async () => {
+      const { repository, runStatus, attempts } = await harness.make();
+      const { schedule, run } = buildSchedule();
+      await repository.insert(schedule, run);
+      const loaded = await repository.findById(schedule.id);
+      const pending = loaded?.openRuns[0];
+      if (!loaded || !pending) throw new Error("not loaded");
+
+      pending.start(1, later);
+      const attempt = AttemptRecord.start({
+        id: nextTestId(),
+        runId: pending.id,
+        attemptNo: 1,
+        dueAt: pending.scheduledAt,
+        startedAt: later,
+        correlationId: "corr-stale",
+      });
+      const updated = Schedule.rehydrate({ ...loaded.snapshot(), version: 5 }, [pending]);
+      const change = ScheduleChange.of({ updatedRuns: [pending], newAttempts: [attempt] });
+
+      await t.expect(repository.save(updated, change, 4)).rejects.toThrow(ConcurrentModificationError);
+
+      t.expect(await runStatus(pending.id)).toBe("pending");
+      t.expect(await attempts(pending.id)).toEqual([]);
     });
   });
 }
