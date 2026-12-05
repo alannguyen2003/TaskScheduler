@@ -20,6 +20,7 @@ export {
 export { createRedisClient, type Redis, type RedisClientOptions } from "./redis/redis-client.factory.js";
 export { SystemClock } from "./time/system-clock.js";
 export { PrismaHealthIndicator } from "./health/prisma-health-indicator.js";
+export { engineHealthIndicator } from "./health/engine-health-indicator.js";
 export { RedisHealthIndicator } from "./health/redis-health-indicator.js";
 export {
   createGracefulShutdown,
@@ -31,5 +32,16 @@ export { installProcessHandlers, type ProcessHandlerOptions } from "./lifecycle/
 export { Sha256Hasher } from "./crypto/sha256-hasher.js";
 export { PrismaScheduleQueries } from "./persistence/prisma/prisma-schedule-queries.js";
 export { PrismaScheduleRepository } from "./persistence/prisma/prisma-schedule-repository.js";
-export { LogOnlyScheduler, type LogOnlySchedulerOptions } from "./scheduling/log-only-scheduler.js";
 export { CronParserCalculator } from "./time/cron-parser-calculator.js";
+// 003-scheduler-engine
+export { MathRandom } from "./random/math-random.js";
+export {
+  BullMqScheduler,
+  TASK_RUNS_QUEUE,
+  type BullMqSchedulerOptions,
+} from "./scheduling/bullmq/bullmq-scheduler.js";
+export {
+  DbPollingScheduler,
+  type DbPollingSchedulerOptions,
+} from "./scheduling/db-polling/db-polling-scheduler.js";
+export { PrismaExecutionQueries } from "./persistence/prisma/prisma-execution-queries.js";

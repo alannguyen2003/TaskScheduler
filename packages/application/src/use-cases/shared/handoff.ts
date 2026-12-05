@@ -1,16 +1,20 @@
 import type { TaskRun } from "@sta/domain";
-import type { ScheduleDeps, ScheduleUseCaseOptions } from "./schedule-deps.js";
+import type { CorrelationContext } from "../../ports/correlation-context.js";
+import type { IdGenerator } from "../../ports/id-generator.js";
+import type { Logger } from "../../ports/logger.js";
+import type { EngineName, SchedulerPort } from "../../ports/scheduler.js";
 
-interface HandoffContext {
-  readonly deps: ScheduleDeps;
-  readonly options: ScheduleUseCaseOptions;
+/** What hand-off and withdrawal need; shared by the schedule (002) and execution (003) use cases. */
+export interface HandoffContext {
+  readonly deps: { readonly scheduler: SchedulerPort; readonly logger: Logger };
+  readonly options: { readonly engine: EngineName };
   readonly scheduleId: string;
   readonly correlationId: string;
 }
 
 /**
  * Hands runs to the scheduler after the write committed (FR-006). A failure never fails the
- * request: the run stays `pending` in PostgreSQL for feature 003's resync (contract P6), and the
+ * request: the run stays open in PostgreSQL for the worker's resync (contract P6), and the
  * failure is logged. Callers never retry inline.
  */
 export async function handOff(runs: readonly TaskRun[], context: HandoffContext): Promise<void> {
@@ -57,6 +61,9 @@ export async function withdraw(runs: readonly TaskRun[], context: HandoffContext
 }
 
 /** The request's correlation id; a fresh id when there is no request scope (never empty). */
-export function currentCorrelationId(deps: ScheduleDeps): string {
+export function currentCorrelationId(deps: {
+  readonly correlation: CorrelationContext;
+  readonly ids: IdGenerator;
+}): string {
   return deps.correlation.currentId() ?? deps.ids.next();
 }

@@ -17,6 +17,7 @@ import {
   type RunAttempt as AttemptRow,
   type TaskRun as RunRow,
 } from "./generated/client.js";
+import { attemptFromRow as attemptRecordFromRow } from "./run-attempt.mapper.js";
 
 /** One row of the summary query; column names are the SQL aliases below. */
 interface SummaryRow {
@@ -136,17 +137,11 @@ function runSummaryFromRow(row: RunRow): RunSummary {
   };
 }
 
+/** The read view of an attempt: the stored record without its identity and error message. */
 function attemptFromRow(row: AttemptRow): AttemptView {
-  return {
-    attemptNo: row.attemptNo,
-    dueAt: row.dueAt,
-    startedAt: row.startedAt,
-    finishedAt: row.finishedAt,
-    lagMs: row.lagMs,
-    outcome: row.outcome,
-    errorCode: row.errorCode,
-    correlationId: row.correlationId,
-  };
+  const { attemptNo, dueAt, startedAt, finishedAt, lagMs, outcome, errorCode, correlationId } =
+    attemptRecordFromRow(row);
+  return { attemptNo, dueAt, startedAt, finishedAt, lagMs, outcome, errorCode, correlationId };
 }
 
 const RUN_ORDER = [{ scheduledAt: "desc" }, { id: "desc" }] as const;

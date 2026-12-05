@@ -21,7 +21,15 @@ export {
   type SaveResult,
   type ScheduleRepository,
 } from "./ports/schedule-repository.js";
-export { SCHEDULER, type ScheduledDelivery, type SchedulerPort } from "./ports/scheduler.js";
+export {
+  SCHEDULER,
+  SCHEDULER_ENGINE,
+  type DeliveryHandler,
+  type EngineName,
+  type ScheduledDelivery,
+  type SchedulerEngine,
+  type SchedulerPort,
+} from "./ports/scheduler.js";
 export {
   toSummary,
   type AttemptView,
@@ -37,7 +45,6 @@ export {
   CheckReadiness,
   type CheckReadinessOptions,
   type CheckStatus,
-  type EngineName,
   type ReadinessResult,
 } from "./use-cases/check-readiness.js";
 export type { ScheduleDefaults } from "./use-cases/schedules/schedule-defaults.js";
@@ -52,3 +59,50 @@ export { ListSchedules, type ListSchedulesInput } from "./use-cases/schedules/li
 export { CancelSchedule } from "./use-cases/schedules/cancel-schedule.js";
 export { PauseSchedule } from "./use-cases/schedules/pause-schedule.js";
 export { ResumeSchedule } from "./use-cases/schedules/resume-schedule.js";
+// 003-scheduler-engine
+export { RANDOM, type Random } from "./ports/random.js";
+export {
+  EXECUTION_QUERIES,
+  type ExecutionQueries,
+  type HandOffCandidate,
+  type StalledCandidate,
+} from "./ports/execution-queries.js";
+export {
+  TASK_EXECUTORS,
+  type ExecutionContext,
+  type TaskExecutor,
+  type TaskExecutorRegistry,
+} from "./ports/task-executor.js";
+export { currentCorrelationId, handOff, withdraw, type HandoffContext } from "./use-cases/shared/handoff.js";
+export {
+  SAVE_ROUNDS,
+  saveWithRetry,
+  type Decision,
+  type SaveOutcome,
+  type SaveWithRetryInput,
+} from "./use-cases/shared/save-with-retry.js";
+export { StubTaskExecutor } from "./execution/stub-task-executor.js";
+export { MapTaskExecutorRegistry } from "./execution/map-task-executor-registry.js";
+export type { ExecutionDeps, ExecutionOptions } from "./use-cases/execution/execution-deps.js";
+export { ExecuteRun } from "./use-cases/execution/execute-run.js";
+export {
+  RecoverStalledRuns,
+  STALL_BATCH_SIZE,
+  type RecoveryDeps,
+  type StallRecoveryOptions,
+} from "./use-cases/execution/recover-stalled-runs.js";
+export {
+  RESYNC_PAGE_SIZE,
+  ResyncScheduler,
+  type ResyncDeps,
+  type ResyncOptions,
+  type ResyncResult,
+  type ResyncTrigger,
+} from "./use-cases/execution/resync-scheduler.js";
+export {
+  MAX_RESULT_BYTES,
+  runExecutorWithTimeout,
+  TaskTimeoutError,
+  type ExecutorOutcome,
+  type RunExecutorInput,
+} from "./use-cases/execution/run-executor-with-timeout.js";

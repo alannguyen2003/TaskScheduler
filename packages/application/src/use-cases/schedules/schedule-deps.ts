@@ -1,4 +1,4 @@
-import type { EngineName } from "../check-readiness.js";
+import type { EngineName } from "../../ports/scheduler.js";
 import type { Clock } from "../../ports/clock.js";
 import type { CorrelationContext } from "../../ports/correlation-context.js";
 import type { CronCalculator } from "../../ports/cron-calculator.js";

@@ -144,7 +144,7 @@ Full contract, payloads and error codes: [`docs/api-contract.md`](docs/api-contr
 
 ### Schedules API
 
-Feature `002` adds the schedule endpoints above (except `/api/files`, which arrives with feature `004`). Runs created now are stored as `pending` and handed to the scheduler. **Nothing executes them until feature `003`**, whose engines pick up every `pending` run from PostgreSQL on startup.
+Feature `002` adds the schedule endpoints above (except `/api/files`, which arrives with feature `004`). Runs are stored as `pending` and handed to the scheduler; the worker executes them when they are due (see [Execution and engines](#execution-and-engines)).
 
 **Create** a one-off task (answers `201 Created` with the schedule summary, including `nextRunAt`):
 
@@ -187,6 +187,61 @@ curl -X POST http://localhost:3000/api/schedules/push -H 'Content-Type: applicat
 
 **Configuration** (all optional, see `.env.example`): `DEFAULT_TIMEZONE` (`Asia/Ho_Chi_Minh`), `RETRY_MAX_ATTEMPTS` (3), `TIMEOUT_FILE_READ_MS` (10000), `TIMEOUT_FILE_IMPORT_MS` (60000), `TIMEOUT_FORM_FILL_MS` (5000), `TIMEOUT_EMAIL_MS` (15000), `MAX_IMPORT_FILES` (20).
 
+<a id="execution-and-engines"></a>
+
+### Execution and engines
+
+Feature `003` adds the worker's execution path. PostgreSQL stays the source of truth: an engine only delivers "run R, attempt N, is due". The worker then claims the run, executes it under the schedule's timeout and records each attempt. Retries use backoff, recurring schedules plan their next occurrence, and lost work is recovered.
+
+**Choosing an engine**: `SCHEDULER_ENGINE` selects the engine for both the api (producer) and the worker (consumer). Set the same value for both.
+
+| | `bullmq` (default) | `db` |
+|---|---|---|
+| Backing store | Redis (`REDIS_URL` required) | PostgreSQL only, table `scheduler_jobs` |
+| How due work is found | BullMQ delayed jobs (`task-runs` queue, job id `<runId>-a<attempt>`) | polling every `DB_POLL_INTERVAL_MS`, rows claimed with `FOR UPDATE SKIP LOCKED` and a lease of `DB_LEASE_MS` |
+| Typical start delay | tens of ms | up to one poll interval |
+| `/ready` `engine` check | Redis `PING` on the engine's connection | `SELECT 1` |
+
+Both engines pass the same contract suite. Redelivery is safe either way, because an attempt is claimed in PostgreSQL under a version guard and runs at most once.
+
+**Switching engines safely**: stop the worker (and the api), change `SCHEDULER_ENGINE`, then start them again:
+
+```bash
+docker compose stop api worker
+SCHEDULER_ENGINE=db docker compose up -d api worker
+```
+
+The worker's startup resync hands off every open run of an active schedule due within the lookahead to the new engine. It also re-plans recurring schedules that lost their pending run. Deliveries left in the old engine are never consumed, so nothing runs twice.
+
+**Recovery**: every `RESYNC_INTERVAL_MS` the worker also:
+- hands off again open runs due within `2 × RESYNC_INTERVAL_MS` (a hand-off the api could not make is picked up here);
+- ends as `stalled` (`RUN_STALLED`, retryable) any attempt still running past its timeout plus `STALL_GRACE_MS`, because its worker was lost.
+
+Several workers can run side by side; each run is still executed once.
+
+**Worker settings** (all optional, see `.env.example`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WORKER_CONCURRENCY` | `5` | attempts in flight per worker (1–100) |
+| `RETRY_BASE_DELAY_MS` / `RETRY_MAX_DELAY_MS` | `2000` / `60000` | equal-jitter exponential backoff between attempts |
+| `STALL_GRACE_MS` | `30000` | extra time past a schedule's timeout before an attempt counts as stalled |
+| `RESYNC_INTERVAL_MS` | `60000` | period of resync and stalled-run recovery |
+| `MISFIRE_POLICY` / `MISFIRE_THRESHOLD_MS` | `fire_once` / `60000` | a recurring occurrence later than the threshold runs once (`fire_once`) or is skipped (`skip`) |
+| `DB_POLL_INTERVAL_MS` / `DB_LEASE_MS` | `1000` / `60000` | `db` engine only; validated for both values so one `.env` serves both |
+| `SHUTDOWN_GRACE_MS` | `30000` | on SIGTERM, how long in-flight attempts may finish before the worker exits |
+
+**Testing the engines**:
+
+```bash
+pnpm vitest run --project integration packages/infrastructure/src/scheduling   # contract suite + timing, per engine
+pnpm vitest run --project e2e apps/worker/test                                  # execution flows, recovery, outages, per engine
+```
+
+The engine contract suite (`describeSchedulerEngineContract`) runs against both `BullMqScheduler` and `DbPollingScheduler`. The worker e2e tests run every flow once per engine.
+
+**Executors**: until feature `004`, every task type is handled by a stub executor. It succeeds with `{ stub: true, type, runId, attempt }` without touching files or sending mail. Feature `004` swaps in the real handlers without changing the execution path.
+
 ### API collection
 
 A [Bruno](https://www.usebruno.com/) collection in [`api-collection/`](api-collection/) covers every endpoint. In Bruno, choose **Open Collection**, select the `api-collection` folder, then pick the **local** environment (`baseUrl: http://localhost:3000`). Each request asserts its status code and the `X-Correlation-Id` response header.
@@ -208,7 +263,7 @@ docs/       requirements, architecture, API contract, Spec Kit prompts
 
 - [x] `001` Foundation — monorepo, Docker, logging, error handling, health checks
 - [x] `002` Schedule API — create, push, list, detail, cancel/pause/resume, idempotency
-- [ ] `003` Scheduler engine — both engines, retry, timeout, cron, recovery
+- [x] `003` Scheduler engine — both engines, retry, timeout, cron, recovery
 - [ ] `004` Task handlers — file read, file import, form fill, email
 - [ ] `005` Web dashboard
 - [ ] `006` Deliverables — API collection, test report, architecture summary

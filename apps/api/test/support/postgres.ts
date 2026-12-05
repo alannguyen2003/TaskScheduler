@@ -18,10 +18,19 @@ export interface E2eDatabase {
   /** Deletes every schedule, run and attempt. */
   readonly truncateSchedules: () => Promise<void>;
   readonly stop: () => Promise<void>;
+  readonly container: StartedPostgreSqlContainer;
 }
 
-export async function startE2eDatabase(): Promise<E2eDatabase> {
-  const container: StartedPostgreSqlContainer = await new PostgreSqlContainer("postgres:17-alpine").start();
+export interface E2eDatabaseOptions {
+  /** Publish on this host port, so the container keeps its address across `docker stop/start`. */
+  readonly hostPort?: number;
+}
+
+export async function startE2eDatabase(options: E2eDatabaseOptions = {}): Promise<E2eDatabase> {
+  const image = new PostgreSqlContainer("postgres:17-alpine");
+  const container: StartedPostgreSqlContainer = await (
+    options.hostPort ? image.withExposedPorts({ container: 5432, host: options.hostPort }) : image
+  ).start();
   const databaseUrl = container.getConnectionUri();
   await run(
     isWindows ? "pnpm.cmd" : "pnpm",
@@ -36,6 +45,7 @@ export async function startE2eDatabase(): Promise<E2eDatabase> {
   return {
     databaseUrl,
     prisma,
+    container,
     truncateSchedules: async () => {
       await prisma.$executeRawUnsafe("TRUNCATE run_attempts, task_runs, schedules");
     },

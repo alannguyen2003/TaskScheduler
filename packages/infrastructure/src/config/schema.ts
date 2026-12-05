@@ -96,10 +96,23 @@ const api = {
 
 const worker = {
   ...base,
+  // The worker drains in-flight attempts on shutdown, so its default is longer (003 research R13).
+  SHUTDOWN_GRACE_MS: { key: "shutdownGraceMs", schema: integer(1000, 120_000).default(30_000) },
   WORKER_HEARTBEAT_FILE: {
     key: "heartbeatFile",
     schema: text("must be an absolute path", isAbsolute).default(join(tmpdir(), "sta-worker.heartbeat")),
   },
+  // 003 execution settings (specs/003-scheduler-engine/contracts/configuration.md). The DB-engine
+  // settings are validated for both engines, so one .env works when the engine is switched.
+  WORKER_CONCURRENCY: { key: "workerConcurrency", schema: integer(1, 100).default(5) },
+  RETRY_BASE_DELAY_MS: { key: "retryBaseDelayMs", schema: integer(100, 600_000).default(2000) },
+  RETRY_MAX_DELAY_MS: { key: "retryMaxDelayMs", schema: integer(1000, 3_600_000).default(60_000) },
+  STALL_GRACE_MS: { key: "stallGraceMs", schema: integer(1000, 600_000).default(30_000) },
+  RESYNC_INTERVAL_MS: { key: "resyncIntervalMs", schema: integer(1000, 3_600_000).default(60_000) },
+  MISFIRE_POLICY: { key: "misfirePolicy", schema: oneOf(["fire_once", "skip"]).default("fire_once") },
+  MISFIRE_THRESHOLD_MS: { key: "misfireThresholdMs", schema: integer(1000, 86_400_000).default(60_000) },
+  DB_POLL_INTERVAL_MS: { key: "dbPollIntervalMs", schema: integer(100, 60_000).default(1000) },
+  DB_LEASE_MS: { key: "dbLeaseMs", schema: integer(1000, 3_600_000).default(60_000) },
 } as const satisfies Record<string, VariableSpec>;
 
 export interface BaseConfig {
@@ -127,6 +140,15 @@ export interface ApiConfig extends BaseConfig {
 
 export interface WorkerConfig extends BaseConfig {
   readonly heartbeatFile: string;
+  readonly workerConcurrency: number;
+  readonly retryBaseDelayMs: number;
+  readonly retryMaxDelayMs: number;
+  readonly stallGraceMs: number;
+  readonly resyncIntervalMs: number;
+  readonly misfirePolicy: "fire_once" | "skip";
+  readonly misfireThresholdMs: number;
+  readonly dbPollIntervalMs: number;
+  readonly dbLeaseMs: number;
 }
 
 /** A service's configuration schema: its variables and the typed config they produce. */

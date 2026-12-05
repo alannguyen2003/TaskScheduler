@@ -1,5 +1,5 @@
 import type { JsonValue } from "../shared/canonical-json.js";
-import { InvalidStateTransitionError } from "./errors.js";
+import { InvalidStateTransitionError, type LifecycleAction } from "./errors.js";
 import { isOpenRunStatus, type CancelReason, type RunStatus } from "./task-type.js";
 
 export interface RunError {
@@ -27,11 +27,15 @@ export interface TaskRunProps {
 }
 
 /**
- * One planned execution of a schedule (data-model §1.3). Feature 002 only creates `pending` runs
- * and moves open runs to `cancelled` or due-now; the rest of the run state machine is feature 003.
+ * One planned execution of a schedule (002 data-model §1.3, 003 data-model §1.1).
+ * Lifecycle commands (002) act on open runs; execution (003) moves runs through `running`.
  */
 export class TaskRun {
-  private constructor(private state: TaskRunProps) {}
+  private constructor(
+    private state: TaskRunProps,
+    /** The version when planned or loaded; the repository guards the run write with it (003 R3). */
+    private readonly versionAtLoad: number = state.version,
+  ) {}
 
   static plan(input: { id: string; scheduleId: string; scheduledAt: Date; now: Date }): TaskRun {
     return new TaskRun({
@@ -78,8 +82,25 @@ export class TaskRun {
   get version(): number {
     return this.state.version;
   }
+  /** The version the stored row must still have for this run's changes to be written. */
+  get loadedVersion(): number {
+    return this.versionAtLoad;
+  }
   get isOpen(): boolean {
     return isOpenRunStatus(this.state.status);
+  }
+  get isRunning(): boolean {
+    return this.state.status === "running";
+  }
+  /** Not finished yet: open (`pending`/`retrying`) or executing (`running`). */
+  get isLive(): boolean {
+    return this.isOpen || this.isRunning;
+  }
+  get lastError(): RunError | null {
+    return this.state.lastError;
+  }
+  get result(): JsonValue | null {
+    return this.state.result;
   }
   /** The attempt a hand-off or withdrawal concerns. */
   get nextAttemptNo(): number {
@@ -98,8 +119,47 @@ export class TaskRun {
     this.change({ nextAttemptAt: now }, now);
   }
 
+  // ---- execution (003 data-model §1.1) ---------------------------------------------------------------
+
+  /** `pending` (attempt 1) or `retrying` (its next attempt) → `running`. */
+  start(attemptNo: number, now: Date): void {
+    if (!this.isOpen || attemptNo !== this.nextAttemptNo) {
+      throw new InvalidStateTransitionError(this.state.status, "start");
+    }
+    this.change({ status: "running", attemptCount: attemptNo, nextAttemptAt: null }, now);
+  }
+
+  /** `running` → `success`, storing the executor's result. */
+  succeed(result: JsonValue, now: Date): void {
+    this.requireRunning("succeed");
+    this.change({ status: "success", result, nextAttemptAt: null }, now);
+  }
+
+  /** `running` → `retrying`: the next attempt is planned at `at`. */
+  scheduleRetry(error: RunError, at: Date, now: Date): void {
+    this.requireRunning("scheduleRetry");
+    this.change({ status: "retrying", lastError: error, nextAttemptAt: at }, now);
+  }
+
+  /** `running` → `failed`, for good. */
+  fail(error: RunError, now: Date): void {
+    this.requireRunning("fail");
+    this.change({ status: "failed", lastError: error, nextAttemptAt: null }, now);
+  }
+
+  /** Moves a `retrying` run's planned retry to `at` without using an attempt (overlap, FR-009). */
+  postpone(at: Date, now: Date): void {
+    if (this.state.status !== "retrying")
+      throw new InvalidStateTransitionError(this.state.status, "postpone");
+    this.change({ nextAttemptAt: at }, now);
+  }
+
   snapshot(): TaskRunProps {
     return { ...this.state };
+  }
+
+  private requireRunning(action: LifecycleAction): void {
+    if (!this.isRunning) throw new InvalidStateTransitionError(this.state.status, action);
   }
 
   private change(patch: Partial<TaskRunProps>, now: Date): void {

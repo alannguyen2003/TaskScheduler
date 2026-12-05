@@ -52,7 +52,18 @@ export class ScheduleNotFoundError extends DomainError {
   }
 }
 
-export type LifecycleAction = "pause" | "resume" | "cancel" | "dueNow";
+export type LifecycleAction =
+  | "pause"
+  | "resume"
+  | "cancel"
+  | "dueNow"
+  // 003: run and attempt execution transitions (data-model §1.1, §1.5).
+  | "start"
+  | "succeed"
+  | "scheduleRetry"
+  | "fail"
+  | "postpone"
+  | "finish";
 
 /** An action that the current status does not allow (FR-034); nothing was changed. */
 export class InvalidStateTransitionError extends DomainError {

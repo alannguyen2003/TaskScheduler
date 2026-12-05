@@ -16,6 +16,8 @@ describeScheduleRepositoryContract(t, "InMemoryScheduleRepository", {
       repository: new InMemoryScheduleRepository(store),
       forceRunStatus: (runId, status) => Promise.resolve(store.setRunStatus(runId, status)),
       runStatus: (runId) => Promise.resolve(store.runs.get(runId)?.status),
+      seed: (execution) => Promise.resolve(store.seedExecution(execution)),
+      attempts: (runId) => Promise.resolve(store.attemptsOf(runId)),
     });
   },
 });

@@ -2,6 +2,7 @@
 // idempotent. Runs the real Prisma CLI and seed script against a throwaway Postgres.
 // 002 T027 — 0001_schedules applies on an empty database and on top of 0000_baseline, and its
 // CHECK and UNIQUE constraints reject violating rows (data-model §3).
+// 003 T030 — 0002_execution: scheduler_jobs, its checks, and the partial unique indexes on task_runs.
 import { execFile } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const packageDir = fileURLToPath(new URL("../../../", import.meta.url));
 const isWindows = process.platform === "win32";
-const ALL_MIGRATIONS = ["0000_baseline", "0001_schedules"];
+const ALL_MIGRATIONS = ["0000_baseline", "0001_schedules", "0002_execution"];
 
 async function pnpm(args: readonly string[], databaseUrl: string) {
   return run(isWindows ? "pnpm.cmd" : "pnpm", [...args], {
@@ -251,6 +252,109 @@ describe("Prisma migrations and seed (integration)", () => {
          VALUES ('${freshId("c000")}', '${runId}', 1, 'corr', now(), now(), 'running')`,
         "23505",
       );
+    });
+  });
+
+  describe("0002_execution constraints", () => {
+    const scheduleId = "0193a3f2-0000-7000-8000-00000000f001";
+    let n = 0;
+    const id = () => {
+      n += 1;
+      return `0193a3f2-0000-7000-8000-f100${n.toString(16).padStart(8, "0")}`;
+    };
+    const hour = (h: number) => `'2026-12-05T${String(h).padStart(2, "0")}:00:00Z'`;
+
+    const runSql = (status: string, at: string) => {
+      const open = status === "pending" || status === "retrying";
+      return `INSERT INTO task_runs (id, schedule_id, scheduled_at, next_attempt_at, status, attempt_count, version, created_at, updated_at)
+        VALUES ('${id()}', '${scheduleId}', ${at}, ${open ? at : "NULL"}, '${status}', 1, 0, now(), now())`;
+    };
+
+    const jobSql = (overrides: Record<string, string> = {}) => {
+      const columns: Record<string, string> = {
+        id: `'${id()}'`,
+        run_id: "'run-1'",
+        attempt_no: "1",
+        due_at: "now()",
+        correlation_id: "'corr'",
+        locked_by: "NULL",
+        locked_until: "NULL",
+        created_at: "now()",
+        updated_at: "now()",
+        ...overrides,
+      };
+      return `INSERT INTO scheduler_jobs (${Object.keys(columns).join(", ")}) VALUES (${Object.values(columns).join(", ")})`;
+    };
+
+    async function query(sql: string): Promise<void> {
+      await withClient(databaseUrl, async (client) => {
+        await client.query(sql);
+      });
+    }
+
+    async function expectRejected(sql: string, code: "23505" | "23514"): Promise<void> {
+      await withClient(databaseUrl, async (client) => {
+        await expect(client.query(sql)).rejects.toMatchObject({ code });
+      });
+    }
+
+    beforeAll(async () => {
+      await query(
+        `INSERT INTO schedules (id, type, payload, schedule_at, status, max_attempts, timeout_ms, origin_correlation_id, version, created_at, updated_at)
+         VALUES ('${scheduleId}', 'EMAIL', '{}', '2026-12-05T01:00:00Z', 'active', 3, 15000, 'corr', 0, now(), now())`,
+      );
+      await query(jobSql());
+    });
+
+    it("creates scheduler_jobs with its columns and nullability", async () => {
+      const columns = await withClient(databaseUrl, async (client) => {
+        const result = await client.query<{ column_name: string; is_nullable: string }>(
+          "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'scheduler_jobs' ORDER BY column_name",
+        );
+        return Object.fromEntries(result.rows.map((row) => [row.column_name, row.is_nullable]));
+      });
+
+      expect(columns).toEqual({
+        attempt_no: "NO",
+        correlation_id: "NO",
+        created_at: "NO",
+        due_at: "NO",
+        id: "NO",
+        locked_by: "YES",
+        locked_until: "YES",
+        run_id: "NO",
+        updated_at: "NO",
+      });
+    });
+
+    it("rejects a second job for the same run and attempt, but not the next attempt", async () => {
+      await expectRejected(jobSql(), "23505");
+      await query(jobSql({ attempt_no: "2" }));
+    });
+
+    it.each([
+      ["attempt_no 0", { run_id: "'run-2'", attempt_no: "0" }],
+      ["an owner without a lease end", { run_id: "'run-3'", locked_by: "'w1'" }],
+      ["a lease end without an owner", { run_id: "'run-4'", locked_until: "now()" }],
+    ])("rejects a job with %s", async (_name, overrides) => {
+      await expectRejected(jobSql(overrides), "23514");
+    });
+
+    it("rejects a second running run for one schedule", async () => {
+      await query(runSql("running", hour(1)));
+      await expectRejected(runSql("running", hour(2)), "23505");
+    });
+
+    it("rejects a second pending run for one schedule", async () => {
+      await query(runSql("pending", hour(3)));
+      await expectRejected(runSql("pending", hour(4)), "23505");
+    });
+
+    it("does not limit retrying or finished runs", async () => {
+      await query(runSql("retrying", hour(5)));
+      await query(runSql("retrying", hour(6)));
+      await query(runSql("success", hour(7)));
+      await query(runSql("success", hour(8)));
     });
   });
 });

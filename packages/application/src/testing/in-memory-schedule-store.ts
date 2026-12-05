@@ -2,6 +2,7 @@ import {
   isOpenRunStatus,
   Schedule,
   TaskRun,
+  type AttemptRecord,
   type RunAttempt,
   type ScheduleChange,
   type ScheduleProps,
@@ -29,12 +30,16 @@ import type {
   ScheduleDetail,
   ScheduleSummary,
 } from "../read-models/schedule-views.js";
+import type { SeededExecution } from "./execution-builders.js";
+import { nextTestId } from "./schedule-builders.js";
 
-/** The rows both in-memory adapters share, like the three PostgreSQL tables. */
+const isLive = (run: TaskRunProps) => isOpenRunStatus(run.status) || run.status === "running";
+
+/** The rows both in-memory adapters share, like the PostgreSQL tables. */
 export class InMemoryScheduleStore {
   readonly schedules = new Map<string, ScheduleProps>();
   readonly runs = new Map<string, TaskRunProps>();
-  readonly attempts = new Map<string, RunAttempt[]>();
+  readonly attempts = new Map<string, AttemptRecord[]>();
 
   runsOf(scheduleId: string): TaskRunProps[] {
     return [...this.runs.values()].filter((run) => run.scheduleId === scheduleId);
@@ -49,8 +54,21 @@ export class InMemoryScheduleStore {
     this.runs.set(run.id, { ...run });
   }
 
+  /** Stores a read-side attempt (002 shape) under a fresh id. */
   seedAttempt(runId: string, attempt: RunAttempt): void {
-    this.attempts.set(runId, [...(this.attempts.get(runId) ?? []), { ...attempt }]);
+    this.attempts.set(runId, [...(this.attempts.get(runId) ?? []), { id: nextTestId(), runId, ...attempt }]);
+  }
+
+  /** Stores a run with its attempt rows as given (003 execution builders). */
+  seedExecution(execution: SeededExecution): void {
+    this.seedRun(execution.run);
+    for (const attempt of execution.attempts) {
+      this.attempts.set(attempt.runId, [...(this.attempts.get(attempt.runId) ?? []), { ...attempt }]);
+    }
+  }
+
+  attemptsOf(runId: string): AttemptRecord[] {
+    return [...(this.attempts.get(runId) ?? [])].sort((a, b) => a.attemptNo - b.attemptNo);
   }
 
   setScheduleStatus(scheduleId: string, status: ScheduleStatus): void {
@@ -58,16 +76,21 @@ export class InMemoryScheduleStore {
     if (schedule) this.schedules.set(scheduleId, { ...schedule, status });
   }
 
+  /** Changes a run's status directly and bumps its version, as a concurrent worker write would. */
   setRunStatus(runId: string, status: TaskRunProps["status"]): void {
     const run = this.runs.get(runId);
-    if (run) this.runs.set(runId, { ...run, status });
+    if (run) this.runs.set(runId, { ...run, status, version: run.version + 1 });
   }
 }
+
+type SaveHook = (schedule: Schedule, change: ScheduleChange, expectedVersion: number) => Promise<void> | void;
 
 /** `ScheduleRepository` over an `InMemoryScheduleStore`; same guarantees as the Prisma adapter. */
 export class InMemoryScheduleRepository implements ScheduleRepository {
   /** Runs at the start of `insert`, before the key check: lets a test win the key race first. */
   beforeInsert: ((schedule: Schedule) => Promise<void> | void) | undefined;
+  /** Runs at the start of `save`, before any check: lets a test make a concurrent write first. */
+  beforeSave: SaveHook | undefined;
 
   constructor(readonly store: InMemoryScheduleStore = new InMemoryScheduleStore()) {}
 
@@ -91,35 +114,71 @@ export class InMemoryScheduleRepository implements ScheduleRepository {
     return Promise.resolve(props ? this.#aggregate(props) : null);
   }
 
-  save(schedule: Schedule, change: ScheduleChange, expectedVersion: number): Promise<SaveResult> {
+  findByRunId(runId: string): Promise<Schedule | null> {
+    const run = this.store.runs.get(runId);
+    const props = run ? this.store.schedules.get(run.scheduleId) : undefined;
+    return Promise.resolve(props ? this.#aggregate(props) : null);
+  }
+
+  /** One transaction: everything is checked on a copy, then committed at once (data-model §3.3). */
+  async save(schedule: Schedule, change: ScheduleChange, expectedVersion: number): Promise<SaveResult> {
+    await this.beforeSave?.(schedule, change, expectedVersion);
     const stored = this.store.schedules.get(schedule.id);
-    if (!stored || stored.version !== expectedVersion) {
-      return Promise.reject(new ConcurrentModificationError(schedule.id));
+    if (!stored || stored.version !== expectedVersion) throw new ConcurrentModificationError(schedule.id);
+
+    const runs = new Map(this.store.runs);
+    const skippedRunIds: string[] = [];
+    for (const run of change.updatedRuns) {
+      const current = runs.get(run.id);
+      if (current?.version !== run.loadedVersion) skippedRunIds.push(run.id);
+      else runs.set(run.id, run.snapshot());
     }
     for (const run of change.newRuns) {
-      const clash = this.store
-        .runsOf(schedule.id)
-        .some((other) => other.scheduledAt.getTime() === run.scheduledAt.getTime());
-      if (clash) return Promise.reject(new Error("UNIQUE (schedule_id, scheduled_at) violated"));
+      const clash = [...runs.values()].some(
+        (other) =>
+          other.scheduleId === schedule.id && other.scheduledAt.getTime() === run.scheduledAt.getTime(),
+      );
+      if (clash) throw new Error("UNIQUE (schedule_id, scheduled_at) violated");
+      runs.set(run.id, run.snapshot());
+    }
+    const ofSchedule = [...runs.values()].filter((run) => run.scheduleId === schedule.id);
+    if (ofSchedule.filter((run) => run.status === "running").length > 1) {
+      throw new Error("task_runs_one_running_per_schedule violated");
+    }
+    if (ofSchedule.filter((run) => run.status === "pending").length > 1) {
+      throw new Error("task_runs_one_pending_per_schedule violated");
     }
 
-    const skippedRunIds: string[] = [];
-    this.store.schedules.set(schedule.id, schedule.snapshot());
-    for (const run of change.updatedRuns) {
-      const current = this.store.runs.get(run.id);
-      if (!current || !isOpenRunStatus(current.status)) skippedRunIds.push(run.id);
-      else this.store.runs.set(run.id, run.snapshot());
+    const attempts = new Map([...this.store.attempts].map(([runId, list]) => [runId, [...list]]));
+    for (const attempt of change.newAttempts ?? []) {
+      const list = attempts.get(attempt.runId) ?? [];
+      if (list.some((a) => a.attemptNo === attempt.attemptNo)) {
+        throw new Error("UNIQUE (run_id, attempt_no) violated");
+      }
+      attempts.set(attempt.runId, [...list, { ...attempt }]);
     }
-    for (const run of change.newRuns) this.store.runs.set(run.id, run.snapshot());
-    return Promise.resolve({ skippedRunIds });
+    for (const attempt of change.finishedAttempts ?? []) {
+      const list = attempts.get(attempt.runId) ?? [];
+      attempts.set(
+        attempt.runId,
+        list.map((a) => (a.id === attempt.id ? { ...attempt } : a)),
+      );
+    }
+
+    this.store.schedules.set(schedule.id, schedule.snapshot());
+    this.store.runs.clear();
+    for (const [id, run] of runs) this.store.runs.set(id, run);
+    this.store.attempts.clear();
+    for (const [runId, list] of attempts) this.store.attempts.set(runId, list);
+    return { skippedRunIds };
   }
 
   #aggregate(props: ScheduleProps): Schedule {
-    const open = this.store
+    const live = this.store
       .runsOf(props.id)
-      .filter((run) => isOpenRunStatus(run.status))
+      .filter(isLive)
       .map((run) => TaskRun.rehydrate(run));
-    return Schedule.rehydrate(props, open);
+    return Schedule.rehydrate(props, live);
   }
 }
 
@@ -235,17 +294,15 @@ export class InMemoryScheduleQueries implements ScheduleQueries {
   }
 
   #attempts(runId: string): AttemptView[] {
-    return [...(this.store.attempts.get(runId) ?? [])]
-      .sort((a, b) => a.attemptNo - b.attemptNo)
-      .map((a) => ({
-        attemptNo: a.attemptNo,
-        dueAt: a.dueAt,
-        startedAt: a.startedAt,
-        finishedAt: a.finishedAt,
-        lagMs: a.lagMs,
-        outcome: a.outcome,
-        errorCode: a.errorCode,
-        correlationId: a.correlationId,
-      }));
+    return this.store.attemptsOf(runId).map((a) => ({
+      attemptNo: a.attemptNo,
+      dueAt: a.dueAt,
+      startedAt: a.startedAt,
+      finishedAt: a.finishedAt,
+      lagMs: a.lagMs,
+      outcome: a.outcome,
+      errorCode: a.errorCode,
+      correlationId: a.correlationId,
+    }));
   }
 }

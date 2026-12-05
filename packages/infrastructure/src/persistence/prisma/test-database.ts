@@ -13,7 +13,7 @@ const isWindows = process.platform === "win32";
 export interface TestDatabase {
   readonly databaseUrl: string;
   readonly prisma: PrismaClient;
-  /** Deletes every schedule, run and attempt. */
+  /** Deletes every schedule, run, attempt and scheduler job. */
   readonly truncate: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
@@ -36,7 +36,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     databaseUrl,
     prisma,
     truncate: async () => {
-      await prisma.$executeRawUnsafe("TRUNCATE run_attempts, task_runs, schedules");
+      await prisma.$executeRawUnsafe("TRUNCATE scheduler_jobs, run_attempts, task_runs, schedules");
     },
     stop: async () => {
       await prisma.$disconnect();
