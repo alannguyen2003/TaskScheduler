@@ -121,3 +121,6 @@ export {
   type UploadStoreFixture,
   type UploadStoreHarness,
 } from "./upload-store.contract.js";
+// 005-web-dashboard
+export { StubCronDescriber } from "./stub-cron-describer.js";
+export { describeCronDescriberContract } from "./cron-describer.contract.js";

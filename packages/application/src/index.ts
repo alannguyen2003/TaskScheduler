@@ -1,6 +1,7 @@
 export { CLOCK, type Clock } from "./ports/clock.js";
 export { CORRELATION_CONTEXT, type CorrelationContext } from "./ports/correlation-context.js";
 export { CRON_CALCULATOR, type CronCalculator, type CronProblem } from "./ports/cron-calculator.js";
+export { CRON_DESCRIBER, type CronDescriber } from "./ports/cron-describer.js";
 export { HASHER, type Hasher } from "./ports/hasher.js";
 export { HEALTH_INDICATORS, type HealthIndicator } from "./ports/health-indicator.js";
 export { ID_GENERATOR, type IdGenerator } from "./ports/id-generator.js";
@@ -161,3 +162,11 @@ export {
   type UploadFilesOptions,
   type UploadFilesOutput,
 } from "./use-cases/files/upload-files.js";
+// 005-web-dashboard
+export {
+  PreviewCron,
+  type CronPreview,
+  type PreviewCronDeps,
+  type PreviewCronInput,
+  type PreviewCronOptions,
+} from "./use-cases/schedules/preview-cron.js";

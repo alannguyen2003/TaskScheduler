@@ -45,21 +45,26 @@ function isIanaTimezone(value: string): boolean {
   }
 }
 
+/** An IANA timezone name, as create and the cron preview accept it. */
+export const TimezoneSchema = z.string().refine(isIanaTimezone, { error: "must be an IANA timezone name" });
+
+/** A 5-field cron expression of 1–100 characters (create and the cron preview). */
+export const CronExprSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .refine((expr) => expr.trim().split(/\s+/).length === 5, {
+    error: "must have exactly 5 fields: minute hour day-of-month month day-of-week",
+  });
+
 const timingAndSettings = {
   /** ISO-8601 with `Z` or an offset; normalized to a UTC `Date` (FR-040). */
   scheduleAt: z.iso
     .datetime({ offset: true, error: "must be an ISO-8601 date-time with Z or an offset" })
     .transform((value) => new Date(value))
     .optional(),
-  cronExpr: z
-    .string()
-    .min(1)
-    .max(100)
-    .refine((expr) => expr.trim().split(/\s+/).length === 5, {
-      error: "must have exactly 5 fields: minute hour day-of-month month day-of-week",
-    })
-    .optional(),
-  timezone: z.string().refine(isIanaTimezone, { error: "must be an IANA timezone name" }).optional(),
+  cronExpr: CronExprSchema.optional(),
+  timezone: TimezoneSchema.optional(),
   maxAttempts: z.int().min(1).max(10).optional(),
   timeoutMs: z.int().min(1000).max(300_000).optional(),
 };

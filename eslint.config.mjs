@@ -69,6 +69,20 @@ export default tseslint.config(
     files: ["apps/web/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks },
     languageOptions: { globals: { ...globals.browser } },
-    rules: { ...reactHooks.configs.recommended.rules },
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      // 005 research R12, SC-012: schedule content is rendered as text only.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: "FR-009: schedule content must be rendered as text; dangerouslySetInnerHTML is banned.",
+        },
+        {
+          selector: "JSXAttribute[name.name='srcDoc']",
+          message: "FR-009: schedule content must never be shown as a live page; srcDoc is banned.",
+        },
+      ],
+    },
   },
 );

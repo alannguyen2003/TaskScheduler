@@ -10,7 +10,9 @@ import {
   GetSchedule,
   ListRuns,
   ListSchedules,
+  PreviewCron,
   CRON_CALCULATOR,
+  CRON_DESCRIBER,
   HASHER,
   ID_GENERATOR,
   LOGGER,
@@ -20,6 +22,7 @@ import {
   type Clock,
   type CorrelationContext,
   type CronCalculator,
+  type CronDescriber,
   type Hasher,
   type IdGenerator,
   type Logger,
@@ -32,11 +35,13 @@ import {
 } from "@sta/application";
 import { createScheduleRequestSchemas } from "@sta/contracts";
 import {
+  CronstrueDescriber,
   PrismaScheduleQueries,
   PrismaScheduleRepository,
   type ApiConfig,
   type PrismaClient,
 } from "@sta/infrastructure";
+import { CronPreviewController } from "../schedules/cron-preview.controller.js";
 import { ScheduleRequestParser } from "../schedules/schedule-request.parser.js";
 import { SchedulesController } from "../schedules/schedules.controller.js";
 import { PRISMA_CLIENT } from "./persistence.module.js";
@@ -148,7 +153,7 @@ export class SchedulesModule {
   static forRoot(config: ApiConfig): DynamicModule {
     return {
       module: SchedulesModule,
-      controllers: [SchedulesController],
+      controllers: [SchedulesController, CronPreviewController],
       providers: [
         ...infrastructureProviders(config),
         writeUseCase(CreateSchedule),
@@ -159,6 +164,18 @@ export class SchedulesModule {
         readUseCase(ListSchedules),
         readUseCase(GetSchedule),
         readUseCase(ListRuns),
+        // 005: the cron preview reuses the calculator creation uses (research R1–R3).
+        { provide: CRON_DESCRIBER, useFactory: () => new CronstrueDescriber() },
+        {
+          provide: PreviewCron,
+          inject: [CRON_CALCULATOR, CRON_DESCRIBER, CLOCK, SCHEDULE_DEFAULTS],
+          useFactory: (
+            cron: CronCalculator,
+            describer: CronDescriber,
+            clock: Clock,
+            defaults: ScheduleDefaults,
+          ) => new PreviewCron({ cron, describer, clock }, { defaultTimezone: defaults.timezone }),
+        },
       ],
       exports: [SCHEDULE_REPOSITORY, SCHEDULE_QUERIES, SCHEDULE_DEFAULTS],
     };

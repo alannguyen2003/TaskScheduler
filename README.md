@@ -138,6 +138,7 @@ Other commands: `pnpm build` (build every package and app), `pnpm format` (Prett
 | GET | `/api/schedules/:id/runs` | Run history with attempts |
 | PATCH | `/api/schedules/:id/cancel` · `/pause` · `/resume` | Lifecycle actions |
 | POST | `/api/files` | Upload files for import |
+| GET | `/api/cron-preview?cronExpr=&timezone=&count=` | Describe a cron rule and list its next fire times |
 | GET | `/health` · `/ready` | Liveness and readiness |
 
 Full contract, payloads and error codes: [`docs/api-contract.md`](docs/api-contract.md).
@@ -184,6 +185,14 @@ curl -X POST http://localhost:3000/api/schedules/push -H 'Content-Type: applicat
 - Any other combination answers `409 INVALID_STATE_TRANSITION`, naming the current status and the action, and changes nothing. Concurrent commands never overwrite each other.
 
 **Listing**: `GET /api/schedules?status=&type=&source=&lastRunStatus=&sort=&page=&pageSize=`. `sort` is `createdAt`, `-createdAt` (default), `nextRunAt` or `-nextRunAt`; schedules without a next run come last. `pageSize` is at most 100, and `total` counts every match.
+
+**Cron preview** (feature `005`): `GET /api/cron-preview` describes a rule in plain words and lists its next fire times, using the same calculation as create. The first occurrence equals the `nextRunAt` a create at that moment would get. `timezone` defaults to `DEFAULT_TIMEZONE`, and `count` is 1–10 (default 5). It refuses exactly what create refuses: `INVALID_CRON_EXPRESSION`, or `VALIDATION_ERROR` for a field count other than 5 or an unknown zone. Answers are `Cache-Control: no-store`.
+
+```bash
+curl 'http://localhost:3000/api/cron-preview?cronExpr=0%208%20*%20*%201-5&timezone=Asia/Ho_Chi_Minh&count=3'
+# {"cronExpr":"0 8 * * 1-5","timezone":"Asia/Ho_Chi_Minh","description":"At 08:00, Monday through Friday",
+#  "occurrences":["…T01:00:00.000Z","…","…"]}
+```
 
 **Configuration** (all optional, see `.env.example`): `DEFAULT_TIMEZONE` (`Asia/Ho_Chi_Minh`), `RETRY_MAX_ATTEMPTS` (3), `TIMEOUT_FILE_READ_MS` (10000), `TIMEOUT_FILE_IMPORT_MS` (60000), `TIMEOUT_FORM_FILL_MS` (5000), `TIMEOUT_EMAIL_MS` (15000), `MAX_IMPORT_FILES` (20).
 
@@ -300,6 +309,20 @@ Both directories must exist at startup (the api also needs write access to `UPLO
 [`samples/files`](samples/files/) is the sample read area: `hello.txt`, `latin1.txt`, `nested/notes.txt` for `FILE_READ`, and `customers.csv`, `orders.json`, `broken.csv` for imports and uploads.
 
 **Mail**: outside production, `SMTP_HOST` must be local (`localhost`, `127.0.0.1`, `::1` or `mailpit`), so no real mail is ever sent. Every message lands in Mailpit: open http://localhost:8025 to read it.
+
+<a id="dashboard"></a>
+
+### Dashboard
+
+The web dashboard (`apps/web`, http://localhost:5173 in dev and in compose) talks to the API only over HTTP. It has four screens:
+- **Schedules** (`/schedules`): the start screen. Filter by status, type, last run and source, sort, and page through the results; the filters live in the address, so a view can be shared.
+- **Schedule detail** (`/schedules/:id`): definition, payload, the cron rule in plain words, next run, and the run history with every attempt (lag, outcome, error, correlation id) and each result. Pause, Resume and Cancel (with a confirmation) are offered only where the current status allows them.
+- **Create** (`/schedules/new`): a form that adapts to the task type. It covers uploads for imports, generated data inputs for form fill, and Once or Recurring timing with a live preview of the next 5 fire times. The form validates with the same contracts schemas as the API. Each form sends its own idempotency key, so a double click or a resend after a network error never creates two schedules.
+- **Push simulator** (`/push-simulator`): sends one prefilled push (an email to `demo@example.test`, captured by Mailpit) 1–20 times with one key, either one after another or all at once. Each answer is shown in sending order, with a verdict such as "Idempotency held: one schedule for this key". Change the subject and send again with the same key: every answer is a conflict. "New key" starts over.
+
+**Refreshing**: the list and the detail screen poll every 3 seconds only while work is in progress, meaning a run is running or a pending run is due. Otherwise they wake once, just after the next due time, and then stop. Polling pauses while the tab is hidden. The list also has a Refresh button.
+
+Schedule content is always rendered as text: an HTML email body shows as its source, and nothing from a payload or result is ever interpreted as markup.
 
 ### API collection
 

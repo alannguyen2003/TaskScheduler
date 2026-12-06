@@ -1,5 +1,6 @@
 import {
   createScheduleRequestSchemas,
+  CronPreviewResponseSchema,
   DEFAULT_SCHEDULE_LIMITS,
   ErrorEnvelopeSchema,
   LivenessResponseSchema,
@@ -101,6 +102,8 @@ export const OPENAPI_SCHEMAS = {
   FormFillResult: output(TaskResultSchemas.FORM_FILL),
   EmailResult: output(TaskResultSchemas.EMAIL),
   RunErrorCode: { ...output(RunErrorCode), description: "Run-level error codes (FR-005)." },
+  // 005-web-dashboard
+  CronPreviewResponse: output(CronPreviewResponseSchema),
 } as const;
 
 export type OpenApiSchemaName = keyof typeof OPENAPI_SCHEMAS;

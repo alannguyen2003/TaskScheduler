@@ -500,10 +500,15 @@ Feature-based; HTTP isolated in `services/`; server state via TanStack Query; UI
 src/
   app/          providers, router, layout
   features/     schedules-list/, schedule-detail/, create-schedule/, push-simulator/
-                each: components/, hooks/, pages/
-  services/     http-client.ts + one module per resource (schedules.service.ts, files.service.ts)
-  shared/       ui/ (shadcn components), lib/, utils/
+                each: components/, hooks/, pages/ (+ lib/ for pure logic)
+  services/     http-client.ts + one module per resource (schedules, files, cron)
+  shared/       ui/ (shadcn components), lib/, hooks/,
+                schedule-form/ (fields, values model, toRequest, resolver; used by create and push)
 ```
+
+Routes: `/` → `/schedules` (list), `/schedules/new` (create, declared before `:id`),
+`/schedules/:id` (detail, `?runsPage=`), `/push-simulator`. The list's filters, sort and page
+live in the address (`specs/005-web-dashboard/contracts/web-ui.md`).
 
 - Cross-feature code moves to `shared/` only when it is actually shared.
 - The single http client sets the base URL and `X-Correlation-Id`, and normalises errors to `ApiError`. Components and pages never call `fetch`/axios; feature hooks call services through TanStack Query, with keys from a key factory.
@@ -512,11 +517,16 @@ src/
 | Feature | Screen | Data |
 |---|---|---|
 | `schedules-list` | table with filters (status, type, last-run status), pagination, status badges | `GET /api/schedules` |
-| `schedule-detail` | schedule info, runs table with expandable attempts (due/start/lag/outcome/error), result viewer, Cancel/Pause/Resume | `GET /api/schedules/:id`, `GET /api/schedules/:id/runs` |
-| `create-schedule` | type selector → type-specific fields; once (date-time picker) vs recurring (cron input + human-readable text + next 5 fires); file upload for import | `POST /api/files`, `POST /api/schedules` |
-| `push-simulator` | send the same push N times with one idempotency key; show 202/200 replay results | `POST /api/schedules/push` |
+| `schedule-detail` | schedule info (cron description from the preview endpoint), runs table with expandable attempts (due/start/lag/outcome/error), result viewer, Cancel/Pause/Resume | `GET /api/schedules/:id`, `GET /api/schedules/:id/runs`, `GET /api/cron-preview` |
+| `create-schedule` | type selector → type-specific fields; once (date-time picker) vs recurring (cron input + description + next 5 fires from the preview endpoint); file upload for import; one idempotency key per form | `POST /api/files`, `GET /api/cron-preview`, `POST /api/schedules` |
+| `push-simulator` | send the same push 1–20 times with one idempotency key, one after another or all at once; results in sending order with a verdict | `POST /api/schedules/push` |
 
-Fetch policy (fetch only when needed): no fetching in `useEffect`; dependent queries gated with `enabled`; list `staleTime` ~10 s, no focus refetch; detail polls every 3 s **only** while a run is `pending`/`running`/`retrying` and the tab is visible; mutations invalidate `schedules.detail(id)` and `schedules.lists()` only.
+Fetch policy (fetch only when needed): no fetching in `useEffect`; dependent queries gated with `enabled`; `staleTime` ~10 s, no focus refetch; mutations invalidate `schedules.detail(id)` and `schedules.lists()` only.
+
+Polling (005, research R9), for the list (rows on the current page) and the detail screen (latest runs plus the shown runs page):
+- every 3 s **only** while work is in progress: a run is `running`, or a `pending`/`retrying` run is due (`nextAttemptAt ?? scheduledAt ≤ now`). A pending run that is not yet due does not count, or an always-pending cron run would poll forever;
+- otherwise a single wake-up just after the earliest future due time (+1 s, capped at 1 h), then nothing;
+- never while the tab is hidden (`refetchIntervalInBackground: false`).
 
 ---
 
@@ -529,7 +539,7 @@ Fetch policy (fetch only when needed): no fetching in `useEffect`; dependent que
 | Contract | repository ports (in-memory vs Prisma); `SchedulerPort` (BullMQ vs DB) | Vitest + Testcontainers |
 | Integration | Prisma repos, `FileStorage` sandbox, Mailer → Mailpit | Testcontainers |
 | E2E / smoke | create → run → success per task type; retry → failed; push same key ×N; cancel/pause/resume; two workers, no duplicate execution | Supertest + compose stack |
-| Web | service modules (mocked http), key components | Vitest + Testing Library |
+| Web | service modules (mocked `fetch`), the form resolver and request mapping, every screen's behaviour; polling and debounce with fake timers. No browser e2e (005 research R14) | Vitest + Testing Library (jsdom) |
 
 ---
 
