@@ -1,0 +1,47 @@
+meta {
+  name: Read a file once (FILE_READ, US1)
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-create-file-read
+}
+
+body:json {
+  {
+    "type": "FILE_READ",
+    "payload": { "path": "hello.txt", "previewChars": 100 },
+    "scheduleAt": "{{inFiveSeconds}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("inFiveSeconds", new Date(Date.now() + 5 * 1000).toISOString());
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("scheduleId", res.getBody().id);
+}
+
+docs {
+  Reads `samples/files/hello.txt` from the worker's read area (FILES_BASE_DIR) five seconds from now.
+  A few seconds later, "List runs" shows the run as `success` with `result`:
+  `{ path, sizeBytes, mimeType: "text/plain", lineCount: 3, sha256, preview }` (FR-011).
+  Change the path to `missing.txt` to see a failed run with `FILE_NOT_FOUND` after one attempt, or
+  to `latin1.txt` with `"encoding": "latin1"` for a non-UTF-8 preview.
+}
+
+tests {
+  test("201 created, one-off, active", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().type).to.equal("FILE_READ");
+    expect(res.getBody().status).to.equal("active");
+  });
+}

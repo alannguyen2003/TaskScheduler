@@ -14,6 +14,8 @@ export const ErrorCode = z.enum([
   "SCHEDULE_NOT_FOUND",
   "INVALID_STATE_TRANSITION",
   "IDEMPOTENCY_KEY_CONFLICT",
+  // 004-task-handlers (contracts/http-files.md)
+  "UNSUPPORTED_FILE_TYPE",
 ]);
 
 /** The codes that existed before feature 002 (used by the api's error-map completeness test). */

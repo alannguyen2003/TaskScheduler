@@ -1,0 +1,56 @@
+meta {
+  name: Send an email once (EMAIL, US3)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-create-email
+}
+
+body:json {
+  {
+    "type": "EMAIL",
+    "payload": {
+      "to": ["a@example.test", "b@example.test"],
+      "cc": ["c@example.test"],
+      "bcc": ["audit@example.test"],
+      "subject": "Weekly report",
+      "body": "<h1>Weekly report</h1><p>All tasks ran on time.</p>",
+      "isHtml": true
+    },
+    "scheduleAt": "{{inFiveSeconds}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("inFiveSeconds", new Date(Date.now() + 5 * 1000).toISOString());
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("scheduleId", res.getBody().id);
+}
+
+docs {
+  Sends one HTML message five seconds from now, through Mailpit only (FR-032): open
+  http://localhost:8025 to see it, with `a` and `b` in To, `c` in Cc, and an `X-Run-Id` header.
+  `audit@example.test` is delivered as Bcc and written into no header the scheduler sent.
+  "List runs" shows `success` with `result`:
+  `{ "messageId": "<…@local.test>", "accepted": [4 addresses], "rejected": [] }` (FR-030).
+  Stop Mailpit (`docker compose stop mailpit`) before the run to see `MAIL_SEND_FAILED` and a
+  retry; start it again and a later attempt sends exactly one message.
+}
+
+tests {
+  test("201 created, one-off, active", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().type).to.equal("EMAIL");
+    expect(res.getBody().status).to.equal("active");
+  });
+}

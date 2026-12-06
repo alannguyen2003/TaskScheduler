@@ -1,4 +1,5 @@
 import type { JsonValue, TaskPayload, TaskType } from "@sta/domain";
+import type { Logger } from "./logger.js";
 
 /** What an executor knows about the attempt it runs (specs/003-scheduler-engine/contracts/task-executor.md). */
 export interface ExecutionContext {
@@ -6,6 +7,12 @@ export interface ExecutionContext {
   readonly signal: AbortSignal;
   readonly runId: string;
   readonly attempt: number;
+  /**
+   * The attempt's logger, bound with its correlation fields (`scheduleId`, `runId`, `attempt`,
+   * `engine`, `originCorrelationId`, `deliveryCorrelationId`). Executors log through it, never
+   * with payload content (004 research R4, FR-007).
+   */
+  readonly logger: Logger;
 }
 
 /**

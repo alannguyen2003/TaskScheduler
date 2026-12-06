@@ -1,6 +1,7 @@
 export { ConfigError, loadConfig, type ConfigIssue } from "./config/load-config.js";
 export { formatConfigError, type FormattedConfigError } from "./config/format-config-error.js";
 export { connectionTargets, redactUrl } from "./config/redact-url.js";
+export { checkDirectories, type DirectoryEntry } from "./files/check-directories.js";
 export {
   apiSchema,
   workerSchema,
@@ -45,3 +46,15 @@ export {
   type DbPollingSchedulerOptions,
 } from "./scheduling/db-polling/db-polling-scheduler.js";
 export { PrismaExecutionQueries } from "./persistence/prisma/prisma-execution-queries.js";
+// 004-task-handlers
+export { CryptoFileRefGenerator } from "./files/crypto-file-ref-generator.js";
+export { CsvJsonImportParser } from "./parsing/csv-json-import-parser.js";
+export { LocalFileStore, type LocalFileStoreOptions } from "./files/local-file-store.js";
+export { INCOMING_DIR, LocalUploadStore, type LocalUploadStoreOptions } from "./files/local-upload-store.js";
+export { classifySmtpError } from "./mail/classify-smtp-error.js";
+export { NodemailerMailer, type NodemailerMailerOptions } from "./mail/nodemailer-mailer.js";
+export {
+  PrismaImportedRecordRepository,
+  type PrismaImportedRecordRepositoryOptions,
+} from "./persistence/prisma/prisma-imported-record-repository.js";
+export { PrismaUploadedFileRepository } from "./persistence/prisma/prisma-uploaded-file-repository.js";

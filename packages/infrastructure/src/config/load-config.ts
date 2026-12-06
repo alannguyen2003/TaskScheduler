@@ -1,4 +1,4 @@
-import type { ConfigSchema } from "./schema.js";
+import { LOCAL_MAIL_HOSTS, type ConfigSchema } from "./schema.js";
 
 export interface ConfigIssue {
   readonly variable: string;
@@ -46,6 +46,24 @@ export function loadConfig<TConfig>(schema: ConfigSchema<TConfig>, env: Env): TC
   const redisReported = issues.some((issue) => issue.variable === "REDIS_URL");
   if ("REDIS_URL" in schema.variables && engine === "bullmq" && !present(env.REDIS_URL) && !redisReported) {
     issues.push({ variable: "REDIS_URL", reason: "required when SCHEDULER_ENGINE=bullmq" });
+  }
+
+  // FR-032: outside production, mail may only go to a local catcher. An invalid NODE_ENV counts as
+  // not production, so a typo can never open the guard.
+  const smtpHost = present(env.SMTP_HOST);
+  const production = present(env.NODE_ENV) === "production";
+  const smtpReported = issues.some((issue) => issue.variable === "SMTP_HOST");
+  if (
+    "SMTP_HOST" in schema.variables &&
+    smtpHost !== undefined &&
+    !production &&
+    !smtpReported &&
+    !LOCAL_MAIL_HOSTS.includes(smtpHost.toLowerCase())
+  ) {
+    issues.push({
+      variable: "SMTP_HOST",
+      reason: `must be a local mail host outside production (${LOCAL_MAIL_HOSTS.join(", ")})`,
+    });
   }
 
   if (issues.length > 0) throw new ConfigError(issues);

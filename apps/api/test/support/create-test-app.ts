@@ -1,5 +1,7 @@
 // e2e harness: the real AppModule + the real HTTP pipeline, with captured logs (T039).
 import "reflect-metadata";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Provider, Type } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
@@ -28,6 +30,10 @@ export const testConfig: ApiConfig = Object.freeze({
   timeoutFormFillMs: 5000,
   timeoutEmailMs: 15_000,
   maxImportFiles: 20,
+  // 004 upload settings. multer creates `<uploadsDir>/.incoming` when the app starts, so the
+  // default is a shared temp directory, never a host path; upload tests pass their own.
+  uploadsDir: join(tmpdir(), "sta-api-test-uploads"),
+  maxUploadMb: 10,
 });
 
 export interface Override {

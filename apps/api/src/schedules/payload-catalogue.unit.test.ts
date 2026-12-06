@@ -1,9 +1,20 @@
 // 002 T040 — SC-002: every invalid payload of the shared catalogue is refused by the contracts
 // schema with all its violations, and by the domain exactly when marked; valid examples pass both.
-import { createScheduleRequestSchemas } from "@sta/contracts";
-import { InvalidPayloadError, TASK_TYPES, TaskPayload } from "@sta/domain";
+import {
+  createScheduleRequestSchemas,
+  matchesFieldType as contractsMatches,
+  RunErrorCode,
+} from "@sta/contracts";
+import {
+  FORM_FIELD_TYPES,
+  InvalidPayloadError,
+  matchesFieldType as domainMatches,
+  TASK_ERROR_CODES,
+  TASK_TYPES,
+  TaskPayload,
+} from "@sta/domain";
 import { describe, expect, it } from "vitest";
-import { INVALID_PAYLOADS, VALID_PAYLOADS } from "./invalid-payloads.fixture.js";
+import { FORM_VALUE_SAMPLES, INVALID_PAYLOADS, VALID_PAYLOADS } from "./invalid-payloads.fixture.js";
 
 const schemas = createScheduleRequestSchemas({ maxImportFiles: 20 });
 const limits = { maxImportFiles: 20 };
@@ -48,5 +59,43 @@ describe("shared invalid-payload catalogue (SC-002)", () => {
       expect(parsed.error?.issues ?? []).toEqual([]);
       expect(() => TaskPayload.of(type, parsed.data?.payload, limits)).not.toThrow();
     });
+  });
+});
+
+// 004 T020: contracts may not import domain, so the two run error catalogues meet here (FR-005).
+describe("run error catalogue", () => {
+  it("contracts RunErrorCode lists exactly the domain TASK_ERROR_CODES", () => {
+    expect([...RunErrorCode.options].sort()).toEqual(Object.keys(TASK_ERROR_CODES).sort());
+  });
+});
+
+// 004 T042: the domain's form type rule duplicates the contracts' one without zod (research R10).
+describe("form field type rule", () => {
+  /** Every data value and default in the catalogue's FORM_FILL payloads, plus the samples. */
+  function formValues(): unknown[] {
+    const payloads = [
+      ...VALID_PAYLOADS.FORM_FILL,
+      ...INVALID_PAYLOADS.filter((c) => c.type === "FORM_FILL").map((c) => c.payload),
+    ];
+    const values: unknown[] = [...FORM_VALUE_SAMPLES];
+    for (const payload of payloads as { template?: { fields?: { default?: unknown }[] }; data?: object }[]) {
+      for (const field of payload.template?.fields ?? []) if ("default" in field) values.push(field.default);
+      values.push(...(Object.values(payload.data ?? {}) as unknown[]));
+    }
+    return values;
+  }
+
+  it("covers date edge values", () => {
+    expect(
+      formValues().filter((value) => typeof value === "string" && /^\d{4}-/.test(value)).length,
+    ).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each(FORM_FIELD_TYPES)("domain and contracts agree for type %s on every catalogue value", (type) => {
+    for (const value of formValues()) {
+      expect(domainMatches(type, value), `${type} ${JSON.stringify(value)}`).toBe(
+        contractsMatches(type, value),
+      );
+    }
   });
 });

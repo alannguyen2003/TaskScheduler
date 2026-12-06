@@ -1,0 +1,28 @@
+meta {
+  name: Upload error: file too large
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/files
+  body: multipartForm
+  auth: none
+}
+
+body:multipart-form {
+  files: @file(../samples/generated/too-large.csv)
+}
+
+docs {
+  A file over MAX_UPLOAD_MB (default 10 MiB) is refused with 413 PAYLOAD_TOO_LARGE and nothing is
+  stored (US4-AS2). The file is not committed; create it once from the repository root with:
+  `node -e "require('fs').mkdirSync('samples/generated',{recursive:true});require('fs').writeFileSync('samples/generated/too-large.csv','a'.repeat(11*1024*1024))"`
+}
+
+tests {
+  test("413 PAYLOAD_TOO_LARGE", function () {
+    expect(res.getStatus()).to.equal(413);
+    expect(res.getBody().error.code).to.equal("PAYLOAD_TOO_LARGE");
+  });
+}

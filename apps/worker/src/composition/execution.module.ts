@@ -3,10 +3,18 @@ import {
   CLOCK,
   CORRELATION_CONTEXT,
   CRON_CALCULATOR,
+  EmailExecutor,
   EXECUTION_QUERIES,
+  FILE_STORE,
+  FileImportExecutor,
+  FileReadExecutor,
+  FormFillExecutor,
   ExecuteRun,
   ID_GENERATOR,
+  IMPORT_PARSER,
+  IMPORTED_RECORD_REPOSITORY,
   LOGGER,
+  MAILER,
   MapTaskExecutorRegistry,
   RANDOM,
   RecoverStalledRuns,
@@ -15,17 +23,24 @@ import {
   SCHEDULER,
   StubTaskExecutor,
   TASK_EXECUTORS,
+  UPLOADED_FILE_REPOSITORY,
   type Clock,
   type CorrelationContext,
   type CronCalculator,
   type ExecutionDeps,
   type ExecutionQueries,
+  type FileStore,
   type IdGenerator,
+  type ImportedRecordRepository,
+  type ImportParser,
   type Logger,
+  type Mailer,
   type Random,
   type ScheduleRepository,
   type SchedulerPort,
+  type TaskExecutor,
   type TaskExecutorRegistry,
+  type UploadedFileRepository,
 } from "@sta/application";
 import { TASK_TYPES, type ExecutionPolicy } from "@sta/domain";
 import {
@@ -50,13 +65,48 @@ export function executionPolicyFrom(config: WorkerConfig): ExecutionPolicy {
   });
 }
 
+/** What the production executors are built from (004); each story adds what its executor needs. */
+export interface ExecutorDeps {
+  readonly config: WorkerConfig;
+  readonly clock: Clock;
+  readonly files: FileStore;
+  readonly mailer: Mailer;
+  readonly uploads: UploadedFileRepository;
+  readonly records: ImportedRecordRepository;
+  readonly parser: ImportParser;
+}
+
+const MB = 1024 * 1024;
+
+/**
+ * One executor per task type, in production. 004 started from the four stubs and each story
+ * replaced one entry with its real executor; a type without one would still fall back to a stub,
+ * and `MapTaskExecutorRegistry` checks every type is covered.
+ */
+export function productionExecutors(deps: ExecutorDeps): TaskExecutor[] {
+  const { files, uploads, parser, records, clock } = deps;
+  const real: TaskExecutor[] = [
+    new FileReadExecutor(files, clock),
+    new FileImportExecutor(
+      { files, uploads, parser, records, clock },
+      { maxFileBytes: deps.config.maxUploadMb * MB },
+    ),
+    new FormFillExecutor(clock),
+    new EmailExecutor(deps.mailer, clock),
+  ];
+  const stubs = TASK_TYPES.filter((type) => !real.some((executor) => executor.type === type)).map(
+    (type) => new StubTaskExecutor(type),
+  );
+  return [...real, ...stubs];
+}
+
 /** Resync hands off runs due within two intervals (research R10). */
 export const resyncLookaheadMs = (config: WorkerConfig): number => 2 * config.resyncIntervalMs;
 
 /**
- * Execution wiring (research R4, R9, R10, R14): the Prisma repository and execution queries, one
- * stub executor per task type (feature 004 swaps in real executors here, without touching
- * `ExecuteRun`), the execution policy built from config, and the use cases as plain classes.
+ * Execution wiring (research R4, R9, R10, R14): the Prisma repository and execution queries, the
+ * executor registry built from `productionExecutors` (004 swaps real executors in there, without
+ * touching `ExecuteRun`), the execution policy built from config, and the use cases as plain classes.
  */
 @Module({})
 export class ExecutionModule {
@@ -71,7 +121,25 @@ export class ExecutionModule {
         },
         {
           provide: TASK_EXECUTORS,
-          useFactory: () => new MapTaskExecutorRegistry(TASK_TYPES.map((type) => new StubTaskExecutor(type))),
+          inject: [
+            FILE_STORE,
+            MAILER,
+            CLOCK,
+            UPLOADED_FILE_REPOSITORY,
+            IMPORTED_RECORD_REPOSITORY,
+            IMPORT_PARSER,
+          ],
+          useFactory: (
+            files: FileStore,
+            mailer: Mailer,
+            clock: Clock,
+            uploads: UploadedFileRepository,
+            records: ImportedRecordRepository,
+            parser: ImportParser,
+          ) =>
+            new MapTaskExecutorRegistry(
+              productionExecutors({ config, clock, files, mailer, uploads, records, parser }),
+            ),
         },
         {
           provide: EXECUTION_QUERIES,

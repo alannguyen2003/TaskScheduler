@@ -2,6 +2,7 @@ import { Module, type DynamicModule } from "@nestjs/common";
 import type { WorkerConfig } from "@sta/infrastructure";
 import { ConfigModule } from "./composition/config.module.js";
 import { ExecutionModule } from "./composition/execution.module.js";
+import { FilesModule } from "./composition/files.module.js";
 import { HealthModule } from "./composition/health.module.js";
 import { ObservabilityModule } from "./composition/observability.module.js";
 import { PersistenceModule } from "./composition/persistence.module.js";
@@ -17,6 +18,7 @@ export class WorkerModule {
         ConfigModule.forRoot(config),
         ObservabilityModule,
         PersistenceModule.forRoot(config),
+        FilesModule.forRoot(config),
         HealthModule.forRoot(config),
         SchedulingModule.forRoot(config),
         ExecutionModule.forRoot(config),

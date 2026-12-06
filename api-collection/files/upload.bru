@@ -1,0 +1,48 @@
+meta {
+  name: Upload files for FILE_IMPORT (US4)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/files
+  body: multipartForm
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-upload
+}
+
+body:multipart-form {
+  files: @file(../samples/files/customers.csv)
+  files: @file(../samples/files/orders.json)
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("fileRef1", res.getBody().files[0].fileRef);
+    bru.setVar("fileRef2", res.getBody().files[1].fileRef);
+  }
+}
+
+docs {
+  Uploads `samples/files/customers.csv` and `samples/files/orders.json` in the multipart field `files`
+  (1 to MAX_IMPORT_FILES files, each at most MAX_UPLOAD_MB MiB, `.csv`, `.json` or `.txt`).
+  The response lists one reference per file, in upload order:
+  `{ files: [{ fileRef: "upl_…", originalName, sizeBytes, mimeType }] }`.
+  The references are kept as `fileRef1` and `fileRef2` for "Import uploaded files (FILE_IMPORT)".
+  The stored name is the reference; the original name is only echoed. Nothing is stored when any
+  file is refused.
+}
+
+tests {
+  test("201 with one reference per file", function () {
+    expect(res.getStatus()).to.equal(201);
+    const files = res.getBody().files;
+    expect(files).to.have.length(2);
+    expect(files[0].fileRef).to.match(/^upl_[0-9a-f]{32}$/);
+    expect(files[0].mimeType).to.equal("text/csv");
+    expect(files[1].mimeType).to.equal("application/json");
+  });
+}

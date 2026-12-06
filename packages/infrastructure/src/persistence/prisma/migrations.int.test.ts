@@ -3,6 +3,8 @@
 // 002 T027 — 0001_schedules applies on an empty database and on top of 0000_baseline, and its
 // CHECK and UNIQUE constraints reject violating rows (data-model §3).
 // 003 T030 — 0002_execution: scheduler_jobs, its checks, and the partial unique indexes on task_runs.
+// 004 T061 — 0003_task_handlers: uploaded_files and imported_records, their checks, the unique
+// row key and the foreign key to task_runs.
 import { execFile } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const packageDir = fileURLToPath(new URL("../../../", import.meta.url));
 const isWindows = process.platform === "win32";
-const ALL_MIGRATIONS = ["0000_baseline", "0001_schedules", "0002_execution"];
+const ALL_MIGRATIONS = ["0000_baseline", "0001_schedules", "0002_execution", "0003_task_handlers"];
 
 async function pnpm(args: readonly string[], databaseUrl: string) {
   return run(isWindows ? "pnpm.cmd" : "pnpm", [...args], {
@@ -355,6 +357,138 @@ describe("Prisma migrations and seed (integration)", () => {
       await query(runSql("retrying", hour(6)));
       await query(runSql("success", hour(7)));
       await query(runSql("success", hour(8)));
+    });
+  });
+
+  describe("0003_task_handlers constraints", () => {
+    const scheduleId = "0193a3f2-0000-7000-8000-00000000f003";
+    const runId = "0193a3f2-0000-7000-8000-00000000f0a1";
+    const ref = (hex: string) => `upl_${hex.repeat(32 / hex.length)}`;
+
+    const fileSql = (overrides: Record<string, string> = {}) => {
+      const columns: Record<string, string> = {
+        id: `'${ref("0a")}'`,
+        original_name: "'customers.csv'",
+        size_bytes: "10",
+        mime_type: "'text/csv'",
+        sha256: `'${"e".repeat(64)}'`,
+        created_at: "now()",
+        ...overrides,
+      };
+      return `INSERT INTO uploaded_files (${Object.keys(columns).join(", ")}) VALUES (${Object.values(columns).join(", ")})`;
+    };
+
+    const rowSql = (overrides: Record<string, string> = {}) => {
+      const columns: Record<string, string> = {
+        run_id: `'${runId}'`,
+        attempt_no: "1",
+        source_file: "'customers.csv'",
+        row_number: "1",
+        dataset: "NULL",
+        data: `'{"name":"A"}'`,
+        ...overrides,
+      };
+      return `INSERT INTO imported_records (${Object.keys(columns).join(", ")}) VALUES (${Object.values(columns).join(", ")})`;
+    };
+
+    async function query(sql: string): Promise<void> {
+      await withClient(databaseUrl, async (client) => {
+        await client.query(sql);
+      });
+    }
+
+    async function expectRejected(sql: string, code: "23503" | "23505" | "23514"): Promise<void> {
+      await withClient(databaseUrl, async (client) => {
+        await expect(client.query(sql)).rejects.toMatchObject({ code });
+      });
+    }
+
+    async function columnsOf(table: string): Promise<Record<string, string>> {
+      return withClient(databaseUrl, async (client) => {
+        const result = await client.query<{ column_name: string; data_type: string; is_nullable: string }>(
+          "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = $1 ORDER BY column_name",
+          [table],
+        );
+        return Object.fromEntries(
+          result.rows.map((row) => [
+            row.column_name,
+            `${row.data_type}${row.is_nullable === "YES" ? " null" : ""}`,
+          ]),
+        );
+      });
+    }
+
+    beforeAll(async () => {
+      await query(
+        `INSERT INTO schedules (id, type, payload, schedule_at, status, max_attempts, timeout_ms, origin_correlation_id, version, created_at, updated_at)
+         VALUES ('${scheduleId}', 'FILE_IMPORT', '{}', '2026-12-05T01:00:00Z', 'active', 3, 60000, 'corr', 0, now(), now())`,
+      );
+      await query(
+        `INSERT INTO task_runs (id, schedule_id, scheduled_at, next_attempt_at, status, attempt_count, version, created_at, updated_at)
+         VALUES ('${runId}', '${scheduleId}', '2026-12-05T01:00:00Z', NULL, 'success', 1, 0, now(), now())`,
+      );
+    });
+
+    it("creates uploaded_files and imported_records with their columns", async () => {
+      expect(await columnsOf("uploaded_files")).toEqual({
+        created_at: "timestamp with time zone",
+        id: "text",
+        mime_type: "text",
+        original_name: "text",
+        sha256: "character",
+        size_bytes: "integer",
+      });
+      expect(await columnsOf("imported_records")).toEqual({
+        attempt_no: "integer",
+        data: "jsonb",
+        dataset: "text null",
+        id: "bigint",
+        row_number: "integer",
+        run_id: "uuid",
+        source_file: "text",
+      });
+    });
+
+    it("gives imported_records a bigint identity id", async () => {
+      const identity = await withClient(databaseUrl, async (client) => {
+        const result = await client.query<{ is_identity: string }>(
+          "SELECT is_identity FROM information_schema.columns WHERE table_name = 'imported_records' AND column_name = 'id'",
+        );
+        return result.rows[0]?.is_identity;
+      });
+      expect(identity).toBe("YES");
+    });
+
+    it("accepts a valid file, rejects a second one with the same reference", async () => {
+      await query(fileSql());
+      await expectRejected(fileSql(), "23505");
+    });
+
+    it.each([
+      ["an id that is not a file reference", { id: "'customers.csv'" }],
+      ["an id with uppercase hex", { id: `'upl_${"A".repeat(32)}'` }],
+      ["a negative size", { id: `'${ref("0b")}'`, size_bytes: "-1" }],
+    ])("rejects a file with %s", async (_name, overrides) => {
+      await expectRejected(fileSql(overrides), "23514");
+    });
+
+    it("accepts rows, rejects a second copy of the same (run, source, row) but not another source", async () => {
+      await query(rowSql());
+      await query(rowSql({ row_number: "2" }));
+      await query(rowSql({ source_file: "'orders.json'" }));
+      await expectRejected(rowSql({ attempt_no: "2" }), "23505");
+    });
+
+    it.each([
+      ["row_number 0", { row_number: "0" }],
+      ["attempt_no 0", { row_number: "9", attempt_no: "0" }],
+    ])("rejects a row with %s", async (_name, overrides) => {
+      await expectRejected(rowSql(overrides), "23514");
+    });
+
+    it("rejects a row for an unknown run, and deleting a run that has rows", async () => {
+      await expectRejected(rowSql({ run_id: "'0193a3f2-0000-7000-8000-00000000dead'" }), "23503");
+      await expectRejected(`DELETE FROM task_runs WHERE id = '${runId}'`, "23503");
     });
   });
 });

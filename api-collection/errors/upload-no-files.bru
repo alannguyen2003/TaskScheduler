@@ -1,0 +1,29 @@
+meta {
+  name: Upload error: no files
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/files
+  body: multipartForm
+  auth: none
+}
+
+body:multipart-form {
+  note: a text field only
+}
+
+docs {
+  A multipart request without any file in `files` (text fields are ignored) is refused with 400
+  VALIDATION_ERROR, `details: [{ path: "files", message: "must have 1 to 20 files" }]` (US4-AS4).
+  More than MAX_IMPORT_FILES files gets the same answer.
+}
+
+tests {
+  test("400 VALIDATION_ERROR on files", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().error.code).to.equal("VALIDATION_ERROR");
+    expect(res.getBody().error.details[0].path).to.equal("files");
+  });
+}

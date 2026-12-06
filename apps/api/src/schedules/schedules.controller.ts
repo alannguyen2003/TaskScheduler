@@ -30,7 +30,7 @@ import {
 } from "@sta/contracts";
 import type { Response } from "express";
 import { API_PREFIX } from "../http/api-prefix.js";
-import { schemaRef } from "../http/openapi-schemas.js";
+import { RUN_ERROR_CATALOGUE_DESCRIPTION, schemaRef } from "../http/openapi-schemas.js";
 import { ZodValidationPipe } from "../http/zod-validation.pipe.js";
 import { presentDetail, presentPage, presentRunView, presentSummary } from "./presenters.js";
 import { ScheduleRequestParser } from "./schedule-request.parser.js";
@@ -199,7 +199,7 @@ export class SchedulesController {
   @ApiQuery({ name: "pageSize", required: false, type: Number })
   @ApiResponse({
     status: 200,
-    description: "Runs, newest planned time first, with attempts.",
+    description: `Runs, newest planned time first, with attempts. ${RUN_ERROR_CATALOGUE_DESCRIPTION}`,
     schema: schemaRef("RunViewPage"),
   })
   @ApiResponse({ status: 400, description: "VALIDATION_ERROR.", schema: schemaRef("ErrorEnvelope") })

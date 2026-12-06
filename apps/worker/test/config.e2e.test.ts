@@ -1,6 +1,9 @@
 // T074 — the worker refuses to start with bad configuration (US4, FR-012–FR-014, SC-006).
 // 003 T088 — the same for an unknown engine and each invalid 003 worker setting.
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import { jsonLines, runEntry } from "../../api/test/support/run-entry.js";
 
 const SENTINEL = "S3CRET-SENTINEL";
@@ -48,5 +51,31 @@ describe("apps/worker/src/main.ts with bad configuration", () => {
     expect(run.stderr).toContain(variable);
     expect(run.stderr).toContain(reason);
     expect(jsonLines(run.stderr)[0]).toMatchObject({ level: "fatal", event: "config.invalid" });
+  });
+});
+
+// 004 T014 (research R13): both file areas are checked right after the configuration is loaded.
+describe("apps/worker/src/main.ts with missing file areas", () => {
+  const root = mkdtempSync(join(tmpdir(), "sta-worker-config-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("exits 78 naming every missing directory, never the path, starting nothing", async () => {
+    const run = await runEntry("apps/worker/src/main.ts", {
+      DATABASE_URL: "postgresql://u:p@127.0.0.1:1/db",
+      SCHEDULER_ENGINE: "db",
+      FILES_BASE_DIR: join(root, `files-${SENTINEL}`),
+      UPLOADS_DIR: join(root, `uploads-${SENTINEL}`),
+    });
+
+    expect(run.code).toBe(78);
+    expect(run.stderr).toContain("FILES_BASE_DIR: directory does not exist");
+    expect(run.stderr).toContain("UPLOADS_DIR: directory does not exist");
+    expect(run.stderr).not.toContain(SENTINEL);
+    expect(run.stdout).toBe("");
+    expect(jsonLines(run.stderr)[0]).toMatchObject({
+      level: "fatal",
+      event: "config.invalid",
+      service: "worker",
+    });
   });
 });

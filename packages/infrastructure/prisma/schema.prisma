@@ -94,20 +94,21 @@ model Schedule {
 
 /// One planned execution of a schedule. At most one per (schedule, planned time) (Constitution III).
 model TaskRun {
-  id            String        @id @db.Uuid
-  scheduleId    String        @map("schedule_id") @db.Uuid
-  schedule      Schedule      @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
-  scheduledAt   DateTime      @map("scheduled_at") @db.Timestamptz(3)
-  nextAttemptAt DateTime?     @map("next_attempt_at") @db.Timestamptz(3)
+  id            String           @id @db.Uuid
+  scheduleId    String           @map("schedule_id") @db.Uuid
+  schedule      Schedule         @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  scheduledAt   DateTime         @map("scheduled_at") @db.Timestamptz(3)
+  nextAttemptAt DateTime?        @map("next_attempt_at") @db.Timestamptz(3)
   status        RunStatus
-  attemptCount  Int           @default(0) @map("attempt_count")
+  attemptCount  Int              @default(0) @map("attempt_count")
   result        Json?
-  lastError     Json?         @map("last_error")
-  cancelReason  CancelReason? @map("cancel_reason")
+  lastError     Json?            @map("last_error")
+  cancelReason  CancelReason?    @map("cancel_reason")
   version       Int
-  createdAt     DateTime      @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime      @map("updated_at") @db.Timestamptz(3)
+  createdAt     DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @map("updated_at") @db.Timestamptz(3)
   attempts      RunAttempt[]
+  importedRows  ImportedRecord[]
 
   @@unique([scheduleId, scheduledAt])
   @@index([scheduleId, status, nextAttemptAt])
@@ -151,4 +152,33 @@ model SchedulerJob {
   @@unique([runId, attemptNo])
   @@index([dueAt])
   @@map("scheduler_jobs")
+}
+
+/// An uploaded file (004, data-model §3.1). `id` is the file reference (`upl_` + 32 hex) and the
+/// stored file's name. There is no update path: rows and files are immutable (FR-017).
+model UploadedFile {
+  id           String   @id
+  originalName String   @map("original_name")
+  sizeBytes    Int      @map("size_bytes")
+  mimeType     String   @map("mime_type")
+  sha256       String   @db.Char(64)
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@map("uploaded_files")
+}
+
+/// One row a FILE_IMPORT run stored (004, data-model §3.2). Written only by `replaceForAttempt`
+/// (research R8): every row of a run has the same `attempt_no`.
+model ImportedRecord {
+  id         BigInt  @id @default(autoincrement())
+  runId      String  @map("run_id") @db.Uuid
+  run        TaskRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  attemptNo  Int     @map("attempt_no")
+  sourceFile String  @map("source_file")
+  rowNumber  Int     @map("row_number")
+  dataset    String?
+  data       Json
+
+  @@unique([runId, sourceFile, rowNumber])
+  @@map("imported_records")
 }

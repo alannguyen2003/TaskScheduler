@@ -39,7 +39,7 @@ describe("ErrorEnvelopeSchema", () => {
 });
 
 describe("ErrorCode", () => {
-  it("has the five codes of feature 001 and the six of feature 002", () => {
+  it("has the five codes of feature 001, the six of feature 002 and the one of feature 004", () => {
     expect([...ErrorCode.options].sort()).toEqual(
       [
         ...FOUNDATION_ERROR_CODES,
@@ -49,6 +49,7 @@ describe("ErrorCode", () => {
         "SCHEDULE_NOT_FOUND",
         "INVALID_STATE_TRANSITION",
         "IDEMPOTENCY_KEY_CONFLICT",
+        "UNSUPPORTED_FILE_TYPE",
       ].sort(),
     );
     expect([...FOUNDATION_ERROR_CODES].sort()).toEqual(

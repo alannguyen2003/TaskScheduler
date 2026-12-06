@@ -1,4 +1,5 @@
 import { TaskError, type JsonValue, type TaskPayload, type TaskType } from "@sta/domain";
+import type { Logger } from "../ports/logger.js";
 import type { ExecutionContext, TaskExecutor, TaskExecutorRegistry } from "../ports/task-executor.js";
 
 /** One scripted outcome (003 research R14, FR-032). */
@@ -37,6 +38,8 @@ export interface ExecutorCall {
   readonly runId: string;
   readonly attempt: number;
   readonly signal: AbortSignal;
+  /** The attempt's logger (004 research R4). */
+  readonly logger: Logger;
   readonly step: ScriptStep;
 }
 
@@ -77,7 +80,14 @@ export class ScriptedExecutor implements TaskExecutor {
 
   execute(payload: TaskPayload, ctx: ExecutionContext): Promise<JsonValue> {
     const step = this.#queue.shift() ?? this.fallback;
-    this.calls.push({ type: payload.type, runId: ctx.runId, attempt: ctx.attempt, signal: ctx.signal, step });
+    this.calls.push({
+      type: payload.type,
+      runId: ctx.runId,
+      attempt: ctx.attempt,
+      signal: ctx.signal,
+      logger: ctx.logger,
+      step,
+    });
     switch (step.kind) {
       case "succeed":
         return Promise.resolve(step.result);

@@ -21,6 +21,8 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out/package.json ./package.json
 COPY --from=build --chown=node:node /out/dist ./dist
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
+# The upload area's mount point, owned by node so a fresh named volume starts writable (004 T023).
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
 COPY --chown=node:node apps/api/docker-entrypoint.sh ./docker-entrypoint.sh
 USER node
 EXPOSE 3000

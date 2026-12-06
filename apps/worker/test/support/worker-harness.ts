@@ -2,22 +2,35 @@
 // and an in-process worker built from the real WorkerModule. The engine is a parameter, the
 // executor registry can be overridden, and schedules are created through the real
 // `CreateSchedule` use case with the worker's engine as producer, as the api would.
+// 004 T022 (research R16): `realExecutors` runs the production registry against per-harness temp
+// file areas; `overrides`, `insertScheduleRow` and `logs()` support the task handler e2e tests.
 import "reflect-metadata";
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { INestApplicationContext } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import {
   CLOCK,
+  CORRELATION_CONTEXT,
   CreateSchedule,
+  handOff,
   LOGGER,
+  MapTaskExecutorRegistry,
   SCHEDULER_ENGINE,
+  StubTaskExecutor,
   TASK_EXECUTORS,
   type Clock,
+  type CorrelationContext,
   type EngineName,
+  type FileArea,
+  type LogFields,
   type Logger,
   type ScheduleDraft,
   type SchedulerEngine,
@@ -25,7 +38,15 @@ import {
   type TaskExecutorRegistry,
 } from "@sta/application";
 import { InMemoryLogger } from "@sta/application/testing";
-import type { TaskType } from "@sta/domain";
+import {
+  ExecutionSettings,
+  Schedule,
+  TASK_TYPES,
+  Timing,
+  type JsonObject,
+  type TaskPayload,
+  type TaskType,
+} from "@sta/domain";
 import {
   AlsCorrelationContext,
   BullMqScheduler,
@@ -33,6 +54,7 @@ import {
   createRedisClient,
   CronParserCalculator,
   DbPollingScheduler,
+  PinoLogger,
   PrismaScheduleQueries,
   PrismaScheduleRepository,
   Sha256Hasher,
@@ -43,6 +65,7 @@ import {
 } from "@sta/infrastructure";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedisContainer, type StartedRedisContainer } from "@testcontainers/redis";
+import { startMailpit, type Mailpit } from "../../../../packages/infrastructure/src/mail/test-support.js";
 import { startWorker, type WorkerDeps } from "../../src/bootstrap.js";
 import { WorkerModule } from "../../src/worker.module.js";
 
@@ -51,6 +74,9 @@ const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const isWindows = process.platform === "win32";
 
 export const ENGINES: readonly EngineName[] = ["bullmq", "db"];
+
+// 004 T048: Mailpit for the email tests (a Testcontainers container; see mail/test-support.ts).
+export { startMailpit, type Mailpit };
 
 /** A TCP port that is free right now, so a container keeps its host port across stop/start. */
 function freePort(): Promise<number> {
@@ -101,7 +127,9 @@ export async function startWorkerInfra(): Promise<WorkerInfra> {
     postgres,
     redis,
     reset: async () => {
-      await prisma.$executeRawUnsafe("TRUNCATE scheduler_jobs, run_attempts, task_runs, schedules");
+      await prisma.$executeRawUnsafe(
+        "TRUNCATE imported_records, uploaded_files, scheduler_jobs, run_attempts, task_runs, schedules",
+      );
       const client = createRedisClient({ redisUrl, connectTimeoutMs: 2000 });
       try {
         await client.connect();
@@ -212,7 +240,34 @@ export interface HarnessOptions {
   readonly engine: EngineName;
   /** Replaces the stub executors (e.g. a `ScriptedExecutor`'s registry). */
   readonly executors?: TaskExecutorRegistry;
+  /**
+   * 004: run the production executor registry (the module's own `TASK_EXECUTORS`) instead of the
+   * stubs, against temp `files/` and `uploads/` areas of this harness (or `areas`, to share them
+   * with an earlier worker). Ignored when `executors` is given.
+   */
+  readonly realExecutors?: boolean;
+  /** Existing areas to use with `realExecutors`, e.g. a crashed worker's. */
+  readonly areas?: FileAreas;
+  /** The SMTP server for `realExecutors` (`startMailpit()`); without it, a port nothing listens on. */
+  readonly mailpit?: Mailpit;
+  /** Further providers to replace, e.g. `FILE_STORE` with a `BlockOnceFileStore` (004 T083). */
+  readonly overrides?: readonly { readonly token: symbol; readonly value: unknown }[];
   readonly config?: Partial<WorkerConfig>;
+}
+
+/** The two file areas of a harness worker (`FILES_BASE_DIR`, `UPLOADS_DIR`). */
+export interface FileAreas {
+  readonly files: string;
+  readonly uploads: string;
+}
+
+/** A schedule written straight to the database, skipping every payload check (004 T044). */
+export interface InsertScheduleOptions {
+  readonly type: TaskType;
+  readonly payload: JsonObject;
+  readonly scheduleAt?: Date;
+  readonly timeoutMs?: number;
+  readonly maxAttempts?: number;
 }
 
 export interface CreateOptions {
@@ -258,6 +313,17 @@ export interface HarnessWorker {
   readonly exitCodes: readonly number[];
   /** Creates a schedule as `POST /api/schedules` would; returns its id and its first run's id. */
   create(input: CreateOptions): Promise<{ scheduleId: string; runId: string }>;
+  /**
+   * Writes a schedule and its first run through `PrismaScheduleRepository`, bypassing contracts
+   * and domain payload validation (a stored payload that no longer fits), then hands the run off.
+   */
+  insertScheduleRow(input: InsertScheduleOptions): Promise<{ scheduleId: string; runId: string }>;
+  /** The file areas, with `realExecutors`; `undefined` otherwise. */
+  readonly areas: FileAreas | undefined;
+  /** Writes a file into an area (with `realExecutors`), creating parent directories. */
+  writeFile(area: FileArea, relativePath: string, content: string | Uint8Array): Promise<void>;
+  /** Every record the worker logged so far, as pino serialised it (JSON objects, in order). */
+  logs(): Record<string, unknown>[];
   /** Polls the database until the run is in one of `statuses`; returns that row. */
   waitForRunStatus(runId: string, statuses: string | readonly string[], timeoutMs?: number): Promise<RunRow>;
   attempts(runId: string): Promise<AttemptRow[]>;
@@ -295,23 +361,118 @@ export function testWorkerConfig(infra: WorkerInfra, overrides: Partial<WorkerCo
     misfireThresholdMs: 60_000,
     dbPollIntervalMs: 100,
     dbLeaseMs: 60_000,
+    // 004: unused by the stub registry; `realExecutors` points them at per-harness temp areas.
+    filesBaseDir: "/data/files",
+    uploadsDir: "/data/uploads",
+    maxUploadMb: 10,
+    smtpHost: "localhost",
+    smtpPort: 1025,
+    smtpFrom: "scheduler@local.test",
     ...overrides,
   } satisfies WorkerConfig);
+}
+
+/** Per-process scratch root for harness file areas, removed when the test process exits. */
+let scratchRoot: string | undefined;
+function newFileAreas(): FileAreas {
+  if (scratchRoot === undefined) {
+    const root = mkdtempSync(join(tmpdir(), "sta-worker-e2e-"));
+    scratchRoot = root;
+    process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+  }
+  const root = mkdtempSync(join(scratchRoot, "areas-"));
+  const areas = { files: join(root, "files"), uploads: join(root, "uploads") };
+  mkdirSync(areas.files);
+  mkdirSync(areas.uploads);
+  return areas;
+}
+
+/** Sends every entry to both loggers: the 003 tests read the first, `logs()` the second. */
+class TeeLogger implements Logger {
+  constructor(
+    private readonly first: Logger,
+    private readonly second: Logger,
+  ) {}
+
+  debug(event: string, fields?: LogFields, msg?: string): void {
+    this.first.debug(event, fields, msg);
+    this.second.debug(event, fields, msg);
+  }
+
+  info(event: string, fields?: LogFields, msg?: string): void {
+    this.first.info(event, fields, msg);
+    this.second.info(event, fields, msg);
+  }
+
+  warn(event: string, fields?: LogFields, msg?: string): void {
+    this.first.warn(event, fields, msg);
+    this.second.warn(event, fields, msg);
+  }
+
+  error(event: string, fields?: LogFields, msg?: string): void {
+    this.first.error(event, fields, msg);
+    this.second.error(event, fields, msg);
+  }
+
+  fatal(event: string, fields?: LogFields, msg?: string): void {
+    this.first.fatal(event, fields, msg);
+    this.second.fatal(event, fields, msg);
+  }
+
+  child(bindings: LogFields): Logger {
+    return new TeeLogger(this.first.child(bindings), this.second.child(bindings));
+  }
 }
 
 export async function startHarnessWorker(
   infra: WorkerInfra,
   options: HarnessOptions,
 ): Promise<HarnessWorker> {
-  const config = testWorkerConfig(infra, { schedulerEngine: options.engine, ...options.config });
+  const realExecutors = options.realExecutors === true && options.executors === undefined;
+  const areas = realExecutors ? (options.areas ?? newFileAreas()) : undefined;
+  const fileConfig: Partial<WorkerConfig> = areas
+    ? {
+        filesBaseDir: areas.files,
+        uploadsDir: areas.uploads,
+        maxUploadMb: 10,
+        smtpHost: options.mailpit?.host ?? "localhost",
+        smtpPort: options.mailpit?.smtpPort ?? (await freePort()),
+      }
+    : {};
+  const config = testWorkerConfig(infra, {
+    schedulerEngine: options.engine,
+    ...fileConfig,
+    ...options.config,
+  });
   const logger = new InMemoryLogger();
+  const records: string[] = [];
   const workerClock = new FreezableClock();
   let builder = Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
     .overrideProvider(LOGGER)
-    .useValue(logger)
+    .useFactory({
+      inject: [CORRELATION_CONTEXT],
+      factory: (context: CorrelationContext) =>
+        new TeeLogger(
+          logger,
+          new PinoLogger({
+            service: "worker",
+            level: "debug",
+            getCorrelationId: () => context.currentId(),
+            destination: { write: (line: string) => void records.push(line) },
+          }),
+        ),
+    })
     .overrideProvider(CLOCK)
     .useValue(workerClock);
-  if (options.executors) builder = builder.overrideProvider(TASK_EXECUTORS).useValue(options.executors);
+  // The 003 tests run on the stubs: production executors would do real work (004 research R16).
+  const executors =
+    options.executors ??
+    (realExecutors
+      ? undefined
+      : new MapTaskExecutorRegistry(TASK_TYPES.map((type) => new StubTaskExecutor(type))));
+  if (executors) builder = builder.overrideProvider(TASK_EXECUTORS).useValue(executors);
+  for (const { token, value } of options.overrides ?? [])
+    builder = builder.overrideProvider(token).useValue(value);
   const app: INestApplicationContext = await builder.compile();
 
   const processLike = new EventEmitter();
@@ -325,6 +486,8 @@ export async function startHarnessWorker(
   const engine = app.get<SchedulerEngine>(SCHEDULER_ENGINE);
 
   const create = scheduleCreator(infra, engine, options.engine, logger);
+  const repository = new PrismaScheduleRepository(infra.prisma);
+  const ids = new UuidV7IdGenerator();
 
   let closed = false;
 
@@ -335,6 +498,51 @@ export async function startHarnessWorker(
     engine,
     exitCodes,
     create,
+    areas,
+
+    async insertScheduleRow(input: InsertScheduleOptions) {
+      const scheduleAt = input.scheduleAt ?? new Date();
+      const now = new Date(Math.min(Date.now(), scheduleAt.getTime() - 1));
+      // Deliberately not `TaskPayload.of`: the point is a payload the checks would refuse.
+      const payload: TaskPayload = Object.freeze({ type: input.type, value: input.payload });
+      const correlationId = "e2e-inserted-row";
+      const { schedule, change } = Schedule.create({
+        id: ids.next(),
+        runId: ids.next(),
+        payload,
+        timing: Timing.once(scheduleAt),
+        settings: ExecutionSettings.of(input.maxAttempts ?? 3, input.timeoutMs ?? 10_000),
+        idempotency: null,
+        source: null,
+        originCorrelationId: correlationId,
+        firstDueAt: scheduleAt,
+        now,
+      });
+      const [run] = change.newRuns;
+      if (!run) throw new Error("Schedule.create produced no run");
+      await repository.insert(schedule, run);
+      await handOff(change.toHandOff, {
+        deps: { scheduler: engine, logger },
+        options: { engine: options.engine },
+        scheduleId: schedule.id,
+        correlationId,
+      });
+      return { scheduleId: schedule.id, runId: run.id };
+    },
+
+    async writeFile(area: FileArea, relativePath: string, content: string | Uint8Array): Promise<void> {
+      if (!areas) throw new Error("writeFile needs a harness started with realExecutors: true");
+      const path = join(areas[area], relativePath);
+      mkdirSync(dirname(path), { recursive: true });
+      await writeFile(path, content);
+    },
+
+    logs(): Record<string, unknown>[] {
+      return records
+        .flatMap((chunk) => chunk.split("\n"))
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    },
 
     async waitForRunStatus(runId: string, statuses: string | readonly string[], timeoutMs = 15_000) {
       const wanted = typeof statuses === "string" ? [statuses] : statuses;

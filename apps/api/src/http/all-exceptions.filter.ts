@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   type ArgumentsHost,
   type ExceptionFilter,
 } from "@nestjs/common";
@@ -13,6 +14,7 @@ import { isDomainError } from "@sta/domain";
 import { ZodError } from "zod";
 import { DOMAIN_ERROR_STATUS } from "./domain-error-status.js";
 import { ServiceUnavailableError } from "./service-unavailable.error.js";
+import { UPLOAD_LIMITS, type UploadLimits } from "./upload-limits.js";
 
 interface HttpResponseLike {
   status(code: number): HttpResponseLike;
@@ -45,6 +47,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     @Inject(LOGGER) private readonly logger: Logger,
     @Inject(CORRELATION_CONTEXT) private readonly context: CorrelationContext,
     @Inject(DOMAIN_ERROR_STATUS) private readonly domainErrorStatus: Readonly<Record<string, number>>,
+    @Optional() @Inject(UPLOAD_LIMITS) private readonly uploadLimits?: UploadLimits,
   ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
@@ -119,6 +122,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { status: bodyStatus, code: "VALIDATION_ERROR", message: "Request body could not be read" };
     }
 
+    // 3b. Multipart errors from the upload endpoint (004 research R12). Nest wraps multer's and
+    //     busboy's errors in an HttpException; their messages can name the client's field, so
+    //     each gets a fixed message.
+    const multipart = multipartErrorCode(exception);
+    if (multipart !== undefined) return this.multipartError(multipart);
+
     // 4. Unmatched route, including an unsupported method on an existing path.
     if (exception instanceof NotFoundException) {
       return { status: 404, code: "NOT_FOUND", message: `Route ${req.method} ${req.path} not found` };
@@ -148,9 +157,68 @@ export class AllExceptionsFilter implements ExceptionFilter {
     return internalError();
   }
 
+  private multipartError(code: string): Mapped {
+    const limits = this.uploadLimits;
+    switch (code) {
+      case "LIMIT_FILE_SIZE": {
+        const message =
+          limits === undefined
+            ? "a file is over the size limit"
+            : `each file must be at most ${Math.round((limits.maxBytes / MB) * 100) / 100} MB`;
+        return {
+          status: 413,
+          code: "PAYLOAD_TOO_LARGE",
+          message: "Upload too large",
+          details: [{ path: "files", message }],
+        };
+      }
+      case "LIMIT_FILE_COUNT": {
+        const message = limits === undefined ? "too many files" : `must have 1 to ${limits.maxFiles} files`;
+        return {
+          status: 400,
+          code: "VALIDATION_ERROR",
+          message: "Request validation failed",
+          details: [{ path: "files", message }],
+        };
+      }
+      case "LIMIT_UNEXPECTED_FILE":
+        return {
+          status: 400,
+          code: "VALIDATION_ERROR",
+          message: "Malformed upload",
+          details: [{ path: "files", message: 'files must be sent in the "files" field' }],
+        };
+      default:
+        return { status: 400, code: "VALIDATION_ERROR", message: "Malformed upload" };
+    }
+  }
+
   private logUnhandled(exception: unknown, req: HttpRequestLike): void {
     this.logger.error("http.unhandled_error", { err: exception, method: req.method, path: req.path });
   }
+}
+
+const MB = 1024 * 1024;
+
+/** busboy's error messages (Nest's `busboyExceptions`), which carry no code. */
+const BUSBOY_MESSAGES = [
+  "Multipart: Boundary not found",
+  "Malformed part header",
+  "Unexpected end of form",
+  "Unexpected end of file",
+  "Unsupported content type",
+];
+
+/**
+ * The multer code of an upload error Nest wrapped in an HttpException, `"BUSBOY"` for a busboy
+ * parse error, or undefined for anything else.
+ */
+function multipartErrorCode(exception: unknown): string | undefined {
+  if (!(exception instanceof HttpException) || !(exception.cause instanceof Error)) return undefined;
+  const cause = exception.cause as Error & { code?: unknown };
+  if (cause.name === "MulterError" && typeof cause.code === "string") return cause.code;
+  if (BUSBOY_MESSAGES.some((message) => cause.message.startsWith(message))) return "BUSBOY";
+  return undefined;
 }
 
 function internalError(): Mapped {

@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { CLOCK, LOGGER, type Clock, type Logger } from "@sta/application";
@@ -13,6 +15,9 @@ import { installApiShutdown } from "./lifecycle/install-api-shutdown.js";
  * Loaded by main.ts only after validation, so a bad configuration never even loads Nest.
  */
 export async function startApi(config: ApiConfig, version: string): Promise<void> {
+  // Multer writes request files here before UploadFiles moves them into place (004 research R12).
+  // UPLOADS_DIR was checked writable at startup, so creating the staging directory cannot fail.
+  mkdirSync(join(config.uploadsDir, ".incoming"), { recursive: true });
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
     bodyParser: false,
     bufferLogs: true,

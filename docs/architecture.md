@@ -216,9 +216,10 @@ The failure handling and next-occurrence planning are not separate use cases (00
 | `Clock` | system clock; `FakeClock` (tests) |
 | `IdGenerator` | UUID v7 |
 | `Random` | `Math.random`; seeded (tests) — used for jitter |
-| `FileStorage` | sandboxed local fs (`FILES_BASE_DIR`, `UPLOADS_DIR`) |
-| `FileParser` | CSV (`csv-parse`) + JSON |
-| `TemplateRenderer` | placeholder renderer for `FORM_FILL` |
+| `FileStore` (reads, worker) | `LocalFileStore`: sandboxed reads of `FILES_BASE_DIR` and `UPLOADS_DIR`; in-memory (tests) |
+| `UploadStore` (writes, api) | `LocalUploadStore`: commits multer's temp file to `<UPLOADS_DIR>/<ref>`, read-only |
+| `FileRefGenerator` | `upl_` + 128 random bits |
+| `ImportParser` | `CsvJsonImportParser`: CSV (`csv-parse`) + JSON; the format is resolved in the domain |
 | `Mailer` | Nodemailer (SMTP / Mailpit) |
 | `Logger`, `RequestContext` | Pino + AsyncLocalStorage |
 
@@ -235,10 +236,12 @@ Executors live in `application` and use ports only. They throw/return `TaskError
 
 | Executor | Ports | Result |
 |---|---|---|
-| `FileReadExecutor` | `FileStorage` | `{ path, sizeBytes, mimeType, lineCount, sha256, preview }` |
-| `FileImportExecutor` | `FileStorage`, `FileParser`, `ImportedRecordRepository` | `{ total, succeeded, failed, rowsImported, files: [{ ref, status, rows?, error? }] }` |
-| `FormFillExecutor` | `TemplateRenderer` | `{ output }` — or permanent error listing missing/invalid fields |
+| `FileReadExecutor` | `FileStore` | `{ path, sizeBytes, mimeType, lineCount, sha256, preview }` |
+| `FileImportExecutor` | `FileStore`, `UploadedFileRepository`, `ImportParser`, `ImportedRecordRepository` | `{ total, succeeded, failed, rowsImported, files: [{ ref, status, rows?, error? }] }` |
+| `FormFillExecutor` | none: template checks and rendering are pure domain functions | `{ output }` — or permanent error listing missing/invalid fields |
 | `EmailExecutor` | `Mailer` | `{ messageId, accepted, rejected }` |
+
+Deviations from the first version of these notes (`specs/004-task-handlers`, research R18): `FileStorage` is split into `FileStore` (reads) and `UploadStore` (writes), because the api and the worker need disjoint halves. `FileParser` is named `ImportParser`, after its only use. `TemplateRenderer` is not a port: rendering touches no external resource, so it lives in the domain. `UploadFiles` (`POST /api/files`) is the api's use case over `UploadStore`, `UploadedFileRepository` and `FileRefGenerator`.
 
 ---
 
@@ -249,8 +252,8 @@ Executors live in `application` and use ports only. They throw/return `TaskError
 | `schedules` | `id`, `type`, `payload jsonb`, `schedule_at`, `cron_expr`, `timezone`, `status`, `idempotency_key`, `payload_hash`, `source`, `max_attempts`, `timeout_ms`, `origin_correlation_id`, `version`, timestamps | `UNIQUE(idempotency_key)`; CHECK exactly one of `schedule_at` / `cron_expr` |
 | `task_runs` | `id`, `schedule_id`, `scheduled_at`, `status`, `attempt_count`, `next_attempt_at`, `result jsonb`, `last_error jsonb`, `cancel_reason`, `version`, timestamps | `UNIQUE(schedule_id, scheduled_at)`; index `(status, next_attempt_at)` |
 | `run_attempts` | `id`, `run_id`, `attempt_no`, `correlation_id`, `due_at`, `started_at`, `finished_at`, `lag_ms`, `outcome`, `error_code`, `error_message` | `UNIQUE(run_id, attempt_no)` |
-| `uploaded_files` | `id`, `original_name`, `stored_path`, `size_bytes`, `mime_type`, `sha256`, `created_at` | |
-| `imported_records` | `id`, `run_id`, `source_file`, `row_number`, `data jsonb` | index `run_id` |
+| `uploaded_files` | `id` (the reference `upl_…`, also the stored file name), `original_name`, `size_bytes`, `mime_type`, `sha256`, `created_at` | CHECK `id` matches `^upl_[0-9a-f]{32}$`, `size_bytes ≥ 0`. No `stored_path`: the stored name is the reference (004 FR-016) |
+| `imported_records` | `id bigint` identity, `run_id`, `attempt_no`, `source_file`, `row_number`, `dataset`, `data jsonb` | `UNIQUE(run_id, source_file, row_number)`; FK `run_id` → `task_runs` (restrict); CHECK `attempt_no ≥ 1`, `row_number ≥ 1`. Rows of one attempt replace any earlier attempt's (004 FR-024) |
 | `scheduler_jobs` | `id`, `run_id`, `attempt_no`, `due_at`, `locked_by`, `locked_until`, `created_at` | **DB engine only**; `UNIQUE(run_id, attempt_no)`; index `(due_at)` |
 
 Optimistic concurrency: `version` is incremented on every state change; updates use `WHERE id = $1 AND version = $2`.
@@ -426,7 +429,8 @@ The forced exit fires only at `SHUTDOWN_GRACE_MS` + 5 s, so a drain that uses up
 
 ### Security
 
-- `FileStorage` resolves `path.resolve(base, input)` and rejects anything not under the base (traversal, absolute paths, symlinks out of base).
+- `FileStore` resolves a relative path inside its area and rejects anything outside it (traversal, absolute paths, links out of the area, checked on the real path).
+- Uploads are stored under a random reference, never under the client's name, and made read-only.
 - Upload limits: `MAX_UPLOAD_MB`, `MAX_IMPORT_FILES`, extension/MIME allow-list (`.csv`, `.json`, `.txt`).
 - Email: recipients validated, count capped; Mailpit in dev/test.
 - No secrets in the repo; `.env.example` documents every variable.
@@ -445,9 +449,9 @@ The forced exit fires only at `SHUTDOWN_GRACE_MS` + 5 s, so a drain that uses up
 | `STALL_GRACE_MS`, `RESYNC_INTERVAL_MS` | `30000`, `60000` |
 | `MISFIRE_POLICY`, `MISFIRE_THRESHOLD_MS` | `fire_once`, `60000` |
 | `DEFAULT_TIMEZONE` | `Asia/Ho_Chi_Minh` |
-| `FILES_BASE_DIR`, `UPLOADS_DIR` | `/data/files`, `/data/uploads` (shared volume api ↔ worker) |
+| `FILES_BASE_DIR`, `UPLOADS_DIR` | `/data/files`, `/data/uploads`. In compose, `FILES_BASE_DIR` is a read-only bind mount of `samples/files` on the worker (least privilege, sample files ready to read); `UPLOADS_DIR` is the named `uploads` volume shared by api (writes) and worker (reads) |
 | `MAX_UPLOAD_MB`, `MAX_IMPORT_FILES` | `10`, `20` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | `mailpit`, `1025`, `scheduler@local.test` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | `localhost` (compose sets `mailpit`), `1025`, `scheduler@local.test`. Outside production `SMTP_HOST` must be local |
 | `LOG_LEVEL` | `info` |
 | `SHUTDOWN_GRACE_MS` | api `10000`, worker `30000` |
 

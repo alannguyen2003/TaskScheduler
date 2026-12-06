@@ -157,8 +157,20 @@ next occurrence (`specs/002-schedule-api`, clarification 2026-12-04).
 Multipart, field `files` (1..`MAX_IMPORT_FILES`, each ≤ `MAX_UPLOAD_MB`, `.csv`/`.json`/`.txt`).
 
 ```json
-{ "files": [{ "fileRef": "upl_0193a3f2…", "originalName": "customers.csv", "sizeBytes": 2048, "mimeType": "text/csv" }] }
+{ "files": [{ "fileRef": "upl_0f3c5e9a7b2d4c61a8e0f1b2c3d4e5f6", "originalName": "customers.csv", "sizeBytes": 2048, "mimeType": "text/csv" }] }
 ```
+
+`201 Created`, files in upload order. `fileRef` matches `^upl_[0-9a-f]{32}$`; `mimeType` is the canonical type for the extension. All or nothing: on any error nothing is stored.
+
+| Situation | Status | Code | `details` |
+|---|---|---|---|
+| a file over `MAX_UPLOAD_MB` | 413 | `PAYLOAD_TOO_LARGE` | `[{ path: "files", message: "each file must be at most N MB" }]` |
+| an extension other than `.csv`/`.json`/`.txt` | 415 | `UNSUPPORTED_FILE_TYPE` | `[{ path: "files[i]", … }]` |
+| a declared type that contradicts the extension | 415 | `UNSUPPORTED_FILE_TYPE` | `[{ path: "files[i]", … }]` |
+| no files, not multipart, or more than `MAX_IMPORT_FILES` | 400 | `VALIDATION_ERROR` | `[{ path: "files", message: "must have 1 to N files" }]` |
+| a file under another field, or malformed multipart | 400 | `VALIDATION_ERROR` | fixed message; field names are never echoed |
+
+Messages never echo a file name or content (`specs/004-task-handlers/contracts/http-files.md`).
 
 ### GET /health · GET /ready
 
@@ -179,6 +191,15 @@ Multipart, field `files` (1..`MAX_IMPORT_FILES`, each ≤ `MAX_UPLOAD_MB`, `.csv
 | `FILE_IMPORT` | `{ files: [{ fileRef } \| { path }], format?, dataset? }` | 1..`MAX_IMPORT_FILES`; `format` = `csv`\|`json`\|`auto` (default `auto`); `dataset` label for stored records |
 | `FORM_FILL` | `{ template: { fields, output }, data }` | `fields`: `[{ key, type: string\|number\|boolean\|date, required, default? }]`; `output`: any JSON with `"{{key}}"` placeholders; unknown placeholders rejected at validation |
 | `EMAIL` | `{ to, cc?, bcc?, subject, body, isHtml? }` | `to` 1..50 valid emails; `subject` 1..200 chars; `body` ≤ 100 KB |
+
+Results (`items[].result` of a successful run; schemas in `specs/004-task-handlers/contracts/task-results.md`):
+
+| Type | Result |
+|---|---|
+| `FILE_READ` | `{ path, sizeBytes, mimeType, lineCount, sha256, preview }`: `path` as given; `mimeType` from the extension (`application/octet-stream` when unknown); `lineCount` counts a last line without a line break; `sha256` of the raw bytes; `preview` at most `previewChars` code points decoded with `encoding` |
+| `FILE_IMPORT` | `{ total, succeeded, failed, rowsImported, files: [{ ref, status: "imported", rows } \| { ref, status: "failed", error: { code, message } }] }` |
+| `FORM_FILL` | `{ output }` |
+| `EMAIL` | `{ messageId, accepted, rejected }`: `messageId` is the message's `Message-ID` |
 
 `FILE_IMPORT` outcome: each file is processed independently. The run is `success` when at least one file is imported, with the per-file report in `result`. It is `failed` (`PARSE_ERROR` / `FILE_NOT_FOUND`) only when every file fails.
 
@@ -228,9 +249,13 @@ Result: `{ "output": { "customer": "Nguyen Van A", "invoice": { "total": 150000,
 | `TASK_TIMEOUT` | yes | executor exceeded `timeoutMs` |
 | `RUN_STALLED` | yes | worker lost the run (recovered by `RecoverStalledRuns`) |
 | `MAIL_SEND_FAILED` | yes | SMTP error |
+| `MAIL_REJECTED` | no | the server refused the message or every recipient for good (5xx) |
 | `FILE_NOT_FOUND` | no | path/fileRef does not exist |
 | `FILE_ACCESS_DENIED` | no | path outside the sandbox |
-| `PARSE_ERROR` | no | CSV/JSON cannot be parsed |
+| `FILE_TOO_LARGE` | no | a file imported by path is over `MAX_UPLOAD_MB` |
+| `PARSE_ERROR` | no | CSV/JSON cannot be parsed, is empty, or is not UTF-8; the message names the first bad row |
 | `TEMPLATE_FIELD_MISSING` | no | required form field missing |
 | `TEMPLATE_FIELD_INVALID` | no | field has the wrong type |
-| `EXECUTOR_ERROR` | yes | unexpected executor error |
+| `EXECUTOR_ERROR` | yes (no for a result over 64 KB) | unexpected executor error |
+
+`MAIL_SEND_FAILED` covers an unreachable server and temporary (4xx) refusals. `MAIL_REJECTED` and `FILE_TOO_LARGE` were added by `specs/004-task-handlers` (spec Assumptions; research R18).
