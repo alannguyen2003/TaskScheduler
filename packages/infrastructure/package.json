@@ -36,6 +36,7 @@
     "@sta/domain": "workspace:*",
     "bullmq": "^6.7.12",
     "cron-parser": "^5.10.7",
+    "cronstrue": "^3.61.0",
     "csv-parse": "^7.0.3",
     "ioredis": "^6.1.0",
     "nodemailer": "^10.6.3",

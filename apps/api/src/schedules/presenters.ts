@@ -1,12 +1,20 @@
 import type {
   AttemptView as AttemptModel,
+  CronPreview,
   Page,
   RunSummary as RunSummaryModel,
   RunView as RunViewModel,
   ScheduleDetail as ScheduleDetailModel,
   ScheduleSummary as ScheduleSummaryModel,
 } from "@sta/application";
-import type { AttemptView, RunSummary, RunView, ScheduleDetail, ScheduleSummary } from "@sta/contracts";
+import type {
+  AttemptView,
+  CronPreviewResponse,
+  RunSummary,
+  RunView,
+  ScheduleDetail,
+  ScheduleSummary,
+} from "@sta/contracts";
 
 // Read models → contracts response types (research R9). Times become ISO-8601 UTC strings.
 
@@ -83,4 +91,14 @@ export function presentDetail(detail: ScheduleDetailModel): ScheduleDetail {
 
 export function presentPage<T, U>(page: Page<T>, present: (item: T) => U) {
   return { items: page.items.map(present), page: page.page, pageSize: page.pageSize, total: page.total };
+}
+
+/** 005: the cron preview, with ISO-8601 UTC instants. */
+export function presentCronPreview(preview: CronPreview): CronPreviewResponse {
+  return {
+    cronExpr: preview.cronExpr,
+    timezone: preview.timezone,
+    description: preview.description,
+    occurrences: preview.occurrences.map(iso),
+  };
 }

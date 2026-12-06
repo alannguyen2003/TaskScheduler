@@ -1,0 +1,37 @@
+meta {
+  name: Preview a cron rule (GET /api/cron-preview)
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/api/cron-preview?cronExpr=0 8 * * 1-5&timezone=Asia/Ho_Chi_Minh&count=5
+  body: none
+  auth: none
+}
+
+params:query {
+  cronExpr: 0 8 * * 1-5
+  timezone: Asia/Ho_Chi_Minh
+  count: 5
+}
+
+docs {
+  The dashboard's live preview (005 FR-034a). Same calculation as create: occurrences[0] equals the
+  nextRunAt a create at this moment would get. timezone defaults to the system default; count 1–10
+  (default 5). Answers carry Cache-Control: no-store, since the times depend on "now".
+}
+
+tests {
+  test("200 with a description and 5 increasing occurrences", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.cronExpr).to.equal("0 8 * * 1-5");
+    expect(body.timezone).to.equal("Asia/Ho_Chi_Minh");
+    expect(body.description).to.equal("At 08:00, Monday through Friday");
+    expect(body.occurrences).to.have.length(5);
+    for (let i = 1; i < body.occurrences.length; i += 1) {
+      expect(Date.parse(body.occurrences[i])).to.be.greaterThan(Date.parse(body.occurrences[i - 1]));
+    }
+  });
+}

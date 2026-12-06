@@ -57,6 +57,7 @@
 | PATCH | `/api/schedules/:id/pause` | Pause *(added)* | `200` |
 | PATCH | `/api/schedules/:id/resume` | Resume *(added)* | `200` |
 | POST | `/api/files` | Upload files (multipart, field `files`) for `FILE_IMPORT` | `201` |
+| GET | `/api/cron-preview` | Describe a cron rule and list its next fire times *(added in 005)* | `200` |
 | GET | `/health` | Liveness | `200` |
 | GET | `/ready` | Readiness: DB + active engine | `200` / `503` |
 
@@ -171,6 +172,23 @@ Multipart, field `files` (1..`MAX_IMPORT_FILES`, each ≤ `MAX_UPLOAD_MB`, `.csv
 | a file under another field, or malformed multipart | 400 | `VALIDATION_ERROR` | fixed message; field names are never echoed |
 
 Messages never echo a file name or content (`specs/004-task-handlers/contracts/http-files.md`).
+
+### GET /api/cron-preview
+
+*Added in `005-web-dashboard`*: the live preview of the create form, and the rule description on the detail screen.
+
+Query: `cronExpr` (required, 5 fields, 1–100 characters), `timezone` (IANA; default `DEFAULT_TIMEZONE`), `count` (1–10, default 5). Unknown parameters are refused.
+
+```json
+{ "cronExpr": "0 8 * * 1-5", "timezone": "Asia/Ho_Chi_Minh", "description": "At 08:00, Monday through Friday",
+  "occurrences": ["2026-12-07T01:00:00.000Z", "2026-12-08T01:00:00.000Z", "…"] }
+```
+
+- The calculation is the one create uses: `occurrences[0]` equals the `nextRunAt` that a create at the same moment would get. Occurrences are UTC and strictly increasing.
+- The answer carries `Cache-Control: no-store`, because the times depend on "now".
+- Refusals are the same as create's: `400 INVALID_CRON_EXPRESSION` (`details: [{ path: "cronExpr", message: "syntax" | "no future occurrence" }]`), or `400 VALIDATION_ERROR` for a field count other than 5, an unknown zone, or a `count` out of range.
+
+Contract: `specs/005-web-dashboard/contracts/http-cron-preview.md`.
 
 ### GET /health · GET /ready
 

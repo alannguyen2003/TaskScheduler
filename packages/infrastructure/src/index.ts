@@ -34,6 +34,7 @@ export { Sha256Hasher } from "./crypto/sha256-hasher.js";
 export { PrismaScheduleQueries } from "./persistence/prisma/prisma-schedule-queries.js";
 export { PrismaScheduleRepository } from "./persistence/prisma/prisma-schedule-repository.js";
 export { CronParserCalculator } from "./time/cron-parser-calculator.js";
+export { CronstrueDescriber } from "./time/cronstrue-describer.js";
 // 003-scheduler-engine
 export { MathRandom } from "./random/math-random.js";
 export {

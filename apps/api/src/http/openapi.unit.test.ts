@@ -49,7 +49,8 @@ describe("OpenAPI document", () => {
       const operation = (document.paths[path] as Record<string, { tags?: string[] }> | undefined)?.[method];
       expect(operation?.tags, `${method.toUpperCase()} ${path}`).toContain("schedules");
     }
-    expect(tagged.filter((op) => op.tags?.includes("schedules"))).toHaveLength(8);
+    // + GET /api/cron-preview (005), also under the schedules tag.
+    expect(tagged.filter((op) => op.tags?.includes("schedules"))).toHaveLength(9);
   });
 
   it("lists every success and error status of the schedule operations", () => {
@@ -169,6 +170,23 @@ describe("OpenAPI document", () => {
       expect(retryable, code).toContain(code);
     }
     expect(permanent).not.toContain("TASK_TIMEOUT");
+  });
+
+  // 005 T042 — GET /api/cron-preview with its query, 200 and 400, and the response component.
+  it("documents GET /api/cron-preview under the schedules tag", () => {
+    const operation = document.paths["/api/cron-preview"]?.get;
+    expect(operation?.tags).toContain("schedules");
+    expect(Object.keys(operation?.responses ?? {}).sort()).toEqual(["200", "400"]);
+    expect((operation?.parameters ?? []).map((p) => ("name" in p ? p.name : undefined)).sort()).toEqual([
+      "count",
+      "cronExpr",
+      "timezone",
+    ]);
+    const ok = operation?.responses["200"] as
+      { content?: Record<string, { schema?: { $ref?: string } }> } | undefined;
+    expect(ok?.content?.["application/json"]?.schema?.$ref).toBe("#/components/schemas/CronPreviewResponse");
+    expect(JSON.stringify(operation?.responses["400"])).toContain("INVALID_CRON_EXPRESSION");
+    expect(JSON.stringify(document.components?.schemas?.CronPreviewResponse)).toContain("occurrences");
   });
 
   it("references the schemas from the responses, including ErrorEnvelope for 503", () => {
