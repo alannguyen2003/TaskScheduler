@@ -58,7 +58,9 @@ describe.each(engines)("engine hand-off from the api: $engine (FR-005)", ({ engi
   let testApp: TestApp;
 
   beforeAll(async () => {
-    await db.prisma.$executeRawUnsafe("TRUNCATE scheduler_jobs, run_attempts, task_runs, schedules");
+    await db.prisma.$executeRawUnsafe(
+      "TRUNCATE imported_records, uploaded_files, scheduler_jobs, run_attempts, task_runs, schedules",
+    );
     testApp = await createTestApp({
       config: {
         databaseUrl: db.databaseUrl,

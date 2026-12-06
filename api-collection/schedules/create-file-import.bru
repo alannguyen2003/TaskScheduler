@@ -1,0 +1,52 @@
+meta {
+  name: Import uploaded files (FILE_IMPORT, US4)
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/api/schedules
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-create-file-import
+}
+
+body:json {
+  {
+    "type": "FILE_IMPORT",
+    "payload": {
+      "files": [{ "fileRef": "{{fileRef1}}" }, { "fileRef": "{{fileRef2}}" }, { "path": "broken.csv" }],
+      "format": "auto",
+      "dataset": "sales"
+    },
+    "scheduleAt": "{{inFiveSeconds}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("inFiveSeconds", new Date(Date.now() + 5 * 1000).toISOString());
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("scheduleId", res.getBody().id);
+}
+
+docs {
+  Run "Upload files for FILE_IMPORT" first: it sets `fileRef1` and `fileRef2`. This imports both
+  uploads and `samples/files/broken.csv` from the read area, five seconds from now.
+  A few seconds later, "List runs" shows the run as `success` with `result`
+  `{ total: 3, succeeded: 2, failed: 1, rowsImported: 5, files: [...] }`: 3 rows from the CSV,
+  2 from the JSON file, and `PARSE_ERROR` naming row 2 for the broken file, whose rows are not stored.
+  The run fails only when every file fails.
+}
+
+tests {
+  test("201 created, one-off, active", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().type).to.equal("FILE_IMPORT");
+    expect(res.getBody().status).to.equal("active");
+  });
+}

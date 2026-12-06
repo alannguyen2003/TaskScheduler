@@ -1,12 +1,19 @@
 // T074 — the api refuses to start with bad configuration (US4, FR-012–FR-014, SC-006), and a
 // port already in use is a fatal, logged exit (spec edge case).
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { jsonLines, runEntry } from "./support/run-entry.js";
 
 const SENTINEL = "S3CRET-SENTINEL";
 const EX_CONFIG = 78;
+
+// 004 T014: a valid configuration names an existing, writable upload area.
+const uploadsDir = mkdtempSync(join(tmpdir(), "sta-api-config-uploads-"));
+afterAll(() => rmSync(uploadsDir, { recursive: true, force: true }));
 
 const badConfig = {
   DATABASE_URL: "",
@@ -45,11 +52,36 @@ describe.each(["apps/api/src/main.ts", "apps/api/src/check-config.ts"])(
   },
 );
 
+// 004 T014 (research R13): the upload area is checked right after the configuration is loaded.
+describe.each(["apps/api/src/main.ts", "apps/api/src/check-config.ts"])(
+  "%s with a missing upload directory",
+  (entry) => {
+    it("exits 78 naming UPLOADS_DIR and the reason, never the path, starting nothing", async () => {
+      const run = await runEntry(entry, {
+        DATABASE_URL: "postgresql://app:app@127.0.0.1:1/app",
+        SCHEDULER_ENGINE: "db",
+        UPLOADS_DIR: join(uploadsDir, SENTINEL),
+      });
+
+      expect(run.code).toBe(EX_CONFIG);
+      expect(run.stderr).toContain("UPLOADS_DIR: directory does not exist");
+      expect(run.stderr).not.toContain(SENTINEL);
+      expect(run.stdout).toBe("");
+      expect(jsonLines(run.stderr)[0]).toMatchObject({
+        level: "fatal",
+        event: "config.invalid",
+        service: "api",
+      });
+    });
+  },
+);
+
 describe("apps/api/src/check-config.ts with valid configuration", () => {
   it("exits 0 without starting anything", async () => {
     const run = await runEntry("apps/api/src/check-config.ts", {
       DATABASE_URL: "postgresql://app:app@127.0.0.1:1/app",
       SCHEDULER_ENGINE: "db",
+      UPLOADS_DIR: uploadsDir,
     });
 
     expect(run.stderr).toBe("");
@@ -83,6 +115,7 @@ describe("apps/api/src/main.ts when the port is already in use", () => {
         // Valid but unreachable: the api never connects eagerly, so it boots without dependencies.
         DATABASE_URL: "postgresql://app:app@127.0.0.1:1/app",
         SCHEDULER_ENGINE: "db",
+        UPLOADS_DIR: uploadsDir,
       },
       60_000,
     );

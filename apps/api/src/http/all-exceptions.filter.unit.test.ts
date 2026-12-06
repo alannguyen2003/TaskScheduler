@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  HttpException,
   BadRequestException,
   NotFoundException,
   type ArgumentsHost,
@@ -244,5 +245,112 @@ describe("AllExceptionsFilter (body-parser errors wrapped by Nest's Express adap
     expect(status).toBe(400);
     expect(error.message).toBe("Request body is not valid JSON");
     expect(JSON.stringify(error)).not.toContain("{bad");
+  });
+});
+
+// 004 T079 — multipart errors from the upload endpoint (research R12, contracts/http-files.md).
+describe("AllExceptionsFilter (multipart upload errors)", () => {
+  const MB = 1024 * 1024;
+
+  /** A MulterError as multer builds it: its message may name the client's field. */
+  function multerError(code: string, field?: string): Error {
+    return Object.assign(new Error(field === undefined ? code : `${code} - ${field}`), {
+      name: "MulterError",
+      code,
+      field,
+    });
+  }
+
+  /** What Nest's FilesInterceptor throws: an HttpException keeping the multer error as cause. */
+  function wrapped(cause: Error, status = 400): HttpException {
+    return new HttpException(`${cause.message}`, status, { cause });
+  }
+
+  function mappedUpload(error: unknown, limits?: { maxFiles: number; maxBytes: number }) {
+    const logger = new InMemoryLogger();
+    const context = new AlsCorrelationContext();
+    const filter = new AllExceptionsFilter(logger, context, {}, limits);
+    const { res, host } = fakeHttp("POST", "/api/files");
+    context.run("corr-upload", () => filter.catch(error, host));
+    return { status: res.statusCode, error: ErrorEnvelopeSchema.parse(res.body).error };
+  }
+
+  it("LIMIT_FILE_SIZE → 413 PAYLOAD_TOO_LARGE naming the limit", () => {
+    const { status, error } = mappedUpload(wrapped(multerError("LIMIT_FILE_SIZE", "files"), 413), {
+      maxFiles: 20,
+      maxBytes: 10 * MB,
+    });
+
+    expect(status).toBe(413);
+    expect(error).toMatchObject({
+      code: "PAYLOAD_TOO_LARGE",
+      message: "Upload too large",
+      details: [{ path: "files", message: "each file must be at most 10 MB" }],
+    });
+  });
+
+  it("LIMIT_FILE_COUNT → 400 VALIDATION_ERROR naming the allowed count", () => {
+    const { status, error } = mappedUpload(wrapped(multerError("LIMIT_FILE_COUNT")), {
+      maxFiles: 20,
+      maxBytes: MB,
+    });
+
+    expect(status).toBe(400);
+    expect(error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "Request validation failed",
+      details: [{ path: "files", message: "must have 1 to 20 files" }],
+    });
+  });
+
+  it("LIMIT_UNEXPECTED_FILE → 400 VALIDATION_ERROR with a fixed message that never echoes the field", () => {
+    const { status, error } = mappedUpload(wrapped(multerError("LIMIT_UNEXPECTED_FILE", "S3CRET_FIELD")));
+
+    expect(status).toBe(400);
+    expect(error).toMatchObject({ code: "VALIDATION_ERROR", message: "Malformed upload" });
+    expect(JSON.stringify(error)).not.toContain("S3CRET_FIELD");
+  });
+
+  it.each([
+    "Multipart: Boundary not found",
+    "Unexpected end of form",
+    "Malformed part header",
+    "Unexpected end of file",
+    "Unsupported content type: text/S3CRET",
+  ])("a busboy error (%s) → 400 VALIDATION_ERROR Malformed upload", (message) => {
+    const { status, error } = mappedUpload(
+      new BadRequestException(`Multipart: ${message}`, { cause: new Error(message) }),
+    );
+
+    expect(status).toBe(400);
+    expect(error).toMatchObject({ code: "VALIDATION_ERROR", message: "Malformed upload" });
+    expect(JSON.stringify(error)).not.toContain("S3CRET");
+  });
+
+  it("other multer limits → 400 VALIDATION_ERROR Malformed upload", () => {
+    for (const code of ["LIMIT_PART_COUNT", "LIMIT_FIELD_KEY", "MISSING_FIELD_NAME"]) {
+      const { status, error } = mappedUpload(wrapped(multerError(code, "S3CRET")));
+      expect(status).toBe(400);
+      expect(error).toMatchObject({ code: "VALIDATION_ERROR", message: "Malformed upload" });
+      expect(JSON.stringify(error)).not.toContain("S3CRET");
+    }
+  });
+
+  it("without known limits, the size and count messages stay fixed", () => {
+    expect(mappedUpload(wrapped(multerError("LIMIT_FILE_SIZE"), 413)).error.details).toEqual([
+      { path: "files", message: "a file is over the size limit" },
+    ]);
+    expect(mappedUpload(wrapped(multerError("LIMIT_FILE_COUNT"))).error.details).toEqual([
+      { path: "files", message: "too many files" },
+    ]);
+  });
+
+  it("a plain 4xx HttpException with an unrelated cause keeps the old rule", () => {
+    const { status, error } = mappedUpload(
+      new BadRequestException("Bad thing", { cause: new Error("other") }),
+    );
+
+    expect(status).toBe(400);
+    expect(error.message).toBe("Bad thing");
   });
 });

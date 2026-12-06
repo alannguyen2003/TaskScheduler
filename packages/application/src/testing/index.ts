@@ -76,3 +76,48 @@ export {
   type ExecutionQueriesHarness,
 } from "./execution-queries.contract.js";
 export { InMemoryExecutionQueries } from "./in-memory-execution-queries.js";
+// 004-task-handlers
+export {
+  describeFileStoreContract,
+  type FileStoreFiles,
+  type FileStoreHarness,
+} from "./file-store.contract.js";
+export {
+  InMemoryFileStore,
+  InMemoryUploadStore,
+  type InMemoryFileStoreOptions,
+} from "./in-memory-file-store.js";
+export { BlockOnceFileStore } from "./block-once-file-store.js";
+export { describeMailerContract, type MailerHarness } from "./mailer.contract.js";
+export {
+  RecordingMailer,
+  type DeliveredMail,
+  type RecordingMailerMode,
+  type RecordingMailerOptions,
+} from "./recording-mailer.js";
+export {
+  describeImportedRecordRepositoryContract,
+  type ImportedRecordRepositoryHarness,
+} from "./imported-record-repository.contract.js";
+export {
+  describeUploadedFileRepositoryContract,
+  type UploadedFileRepositoryHarness,
+} from "./uploaded-file-repository.contract.js";
+export {
+  describeFileRefGeneratorContract,
+  type FileRefGeneratorHarness,
+} from "./file-ref-generator.contract.js";
+export { InMemoryImportedRecords } from "./in-memory-imported-records.js";
+export { InMemoryUploadedFiles } from "./in-memory-uploaded-files.js";
+export { SequentialFileRefGenerator } from "./sequential-file-ref-generator.js";
+export {
+  describeImportParserContract,
+  IMPORT_PARSER_FIXTURES,
+  type ImportParserHarness,
+} from "./import-parser.contract.js";
+export { ScriptedImportParser, type ScriptedParse } from "./scripted-import-parser.js";
+export {
+  describeUploadStoreContract,
+  type UploadStoreFixture,
+  type UploadStoreHarness,
+} from "./upload-store.contract.js";

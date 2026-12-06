@@ -648,3 +648,24 @@ describe("ExecuteRun: recurring schedules (US3)", () => {
     expect(kit.store.runs.get(runId)?.status).toBe("success");
   });
 });
+
+describe("ExecuteRun: the executor's logger (004 T008, research R4)", () => {
+  it("gives the executor a logger bound with the run's correlation fields", async () => {
+    kit.executor.script(Script.succeed());
+
+    await useCase.execute(delivery());
+    const ctxLogger = kit.executor.calls[0]?.logger;
+    ctxLogger?.info("task.probe", { extra: 1 });
+
+    const [entry] = kit.logger.byEvent("task.probe");
+    expect(entry?.fields).toMatchObject({
+      scheduleId,
+      runId,
+      attempt: 1,
+      engine: kit.options.engine,
+      originCorrelationId: "corr-origin",
+      deliveryCorrelationId: "corr-delivery",
+      extra: 1,
+    });
+  });
+});

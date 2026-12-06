@@ -7,7 +7,9 @@ import {
   InvalidStateTransitionError,
   ScheduleInPastError,
   ScheduleNotFoundError,
+  UnsupportedFileTypeError,
   UnsupportedTaskTypeError,
+  UploadTooLargeError,
 } from "@sta/domain";
 import { describe, expect, it } from "vitest";
 import { DOMAIN_ERROR_STATUS_MAP } from "./domain-error-status.js";
@@ -37,5 +39,12 @@ describe("DOMAIN_ERROR_STATUS_MAP", () => {
     ] as const;
 
     for (const [error, status] of cases) expect(DOMAIN_ERROR_STATUS_MAP[error.code], error.code).toBe(status);
+  });
+});
+
+describe("DOMAIN_ERROR_STATUS_MAP (004 uploads)", () => {
+  it("UNSUPPORTED_FILE_TYPE → 415 and PAYLOAD_TOO_LARGE → 413", () => {
+    expect(DOMAIN_ERROR_STATUS_MAP[new UnsupportedFileTypeError(0, "extension").code]).toBe(415);
+    expect(DOMAIN_ERROR_STATUS_MAP[new UploadTooLargeError(0, 1024).code]).toBe(413);
   });
 });

@@ -7,6 +7,7 @@ import {
   type TaskPayload,
 } from "@sta/domain";
 import type { Clock } from "../../ports/clock.js";
+import type { Logger } from "../../ports/logger.js";
 import type { TaskExecutor } from "../../ports/task-executor.js";
 
 /** The largest result stored on a run, serialised (contracts/task-executor.md X1). */
@@ -30,6 +31,8 @@ export interface RunExecutorInput {
   readonly attempt: number;
   readonly timeoutMs: number;
   readonly clock: Clock;
+  /** Passed to the executor as `ctx.logger` (004 research R4). */
+  readonly logger: Logger;
 }
 
 const TIMED_OUT = Symbol("timed out");
@@ -53,6 +56,7 @@ export async function runExecutorWithTimeout(input: RunExecutorInput): Promise<E
       signal: execution.signal,
       runId: input.runId,
       attempt: input.attempt,
+      logger: input.logger,
     });
   } catch (error) {
     work = Promise.reject(error instanceof Error ? error : new Error(String(error)));

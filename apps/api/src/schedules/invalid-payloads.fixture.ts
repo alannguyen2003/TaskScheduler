@@ -46,6 +46,45 @@ export const VALID_PAYLOADS: Readonly<Record<TaskType, readonly unknown[]>> = {
   EMAIL: [email, { ...email, cc: addresses(50), bcc: [], isHtml: true, body: "a".repeat(102_400) }],
 };
 
+/**
+ * Form values whose type check must agree between contracts and the domain (004 research R10),
+ * on top of every value in the FORM_FILL cases: date edges first, then the other types.
+ */
+export const FORM_VALUE_SAMPLES: readonly unknown[] = [
+  "2026-12-05",
+  "2024-02-29",
+  "2026-02-29",
+  "2026-13-01",
+  "2026-04-31",
+  "2026-00-10",
+  "2026-12-00",
+  "2026-12-05T08:00:00+07:00",
+  "2026-12-05T08:00:00Z",
+  "2026-12-05T08:00:00.123Z",
+  "2026-12-05T08:00:00.1234567-23:59",
+  "2026-12-05T08:00Z",
+  "2026-12-05T08:00:00",
+  "2026-12-05T08:00:00+0700",
+  "2026-12-05T08:00:00+07",
+  "2026-12-05T24:00:00Z",
+  "2026-12-05T08:60:00Z",
+  "2026-12-05T08:00:60Z",
+  "2026-12-05T08:00:00+24:00",
+  "2026-12-05 08:00:00Z",
+  "2026-12-05t08:00:00z",
+  "20261205",
+  "",
+  "text",
+  0,
+  -1.5,
+  1e21,
+  true,
+  false,
+  null,
+  [],
+  {},
+];
+
 export const INVALID_PAYLOADS: readonly InvalidPayloadCase[] = [
   // ---- FILE_READ --------------------------------------------------------------------------------
   {

@@ -106,3 +106,58 @@ export {
   type ExecutorOutcome,
   type RunExecutorInput,
 } from "./use-cases/execution/run-executor-with-timeout.js";
+// 004-task-handlers
+export {
+  FILE_STORE,
+  FileStoreError,
+  type FileArea,
+  type FileLocation,
+  type FileStore,
+  type FileStoreFailure,
+  type FileSummary,
+  type ReadBytesOptions,
+  type SummarizeOptions,
+} from "./ports/file-store.js";
+export { FileReadExecutor } from "./execution/file-read-executor.js";
+export { EmailExecutor } from "./execution/email-executor.js";
+export {
+  FileImportExecutor,
+  type FileImportExecutorDeps,
+  type FileImportExecutorOptions,
+} from "./execution/file-import-executor.js";
+export { FormFillExecutor } from "./execution/form-fill-executor.js";
+export { runTask, type TaskSuccess } from "./execution/run-task.js";
+export {
+  MAILER,
+  MailError,
+  type MailFailureKind,
+  type MailReceipt,
+  type Mailer,
+  type OutgoingMail,
+} from "./ports/mailer.js";
+export {
+  IMPORTED_RECORD_REPOSITORY,
+  type ImportedRecordRepository,
+  type ImportedRow,
+  type ReplaceForAttemptInput,
+  type ReplaceOutcome,
+  type StoredImportedRow,
+} from "./ports/imported-record-repository.js";
+export {
+  UPLOADED_FILE_REPOSITORY,
+  type UploadedFileRecord,
+  type UploadedFileRepository,
+} from "./ports/uploaded-file-repository.js";
+export { FILE_REF_GENERATOR, type FileRefGenerator } from "./ports/file-ref-generator.js";
+export { IMPORT_PARSER, ImportParseError, type ImportParser } from "./ports/import-parser.js";
+export { UPLOAD_STORE, type UploadStore } from "./ports/upload-store.js";
+export {
+  normaliseOriginalName,
+  UploadFiles,
+  type IncomingUpload,
+  type UploadedFileSummary,
+  type UploadFilesDeps,
+  type UploadFilesInput,
+  type UploadFilesOptions,
+  type UploadFilesOutput,
+} from "./use-cases/files/upload-files.js";

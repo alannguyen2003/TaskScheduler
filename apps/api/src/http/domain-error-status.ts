@@ -16,4 +16,7 @@ export const DOMAIN_ERROR_STATUS_MAP: Readonly<Record<string, number>> = Object.
   SCHEDULE_NOT_FOUND: 404,
   INVALID_STATE_TRANSITION: 409,
   IDEMPOTENCY_KEY_CONFLICT: 409,
+  // 004-task-handlers (contracts/http-files.md); InvalidUploadError is VALIDATION_ERROR above
+  UNSUPPORTED_FILE_TYPE: 415,
+  PAYLOAD_TOO_LARGE: 413, // UploadTooLargeError
 });

@@ -1,19 +1,22 @@
 // 003 T036 — the executor runs under a timeout measured on the Clock (research R5, FR-014).
+// 004 T008 — it passes the attempt's logger to the executor as `ctx.logger` (research R4).
 import { TaskPayload, type JsonValue } from "@sta/domain";
 import { describe, expect, it } from "vitest";
 import type { ExecutionContext, TaskExecutor } from "../../ports/task-executor.js";
 import { FakeClock } from "../../testing/fake-clock.js";
+import { InMemoryLogger } from "../../testing/in-memory-logger.js";
 import { SAMPLE_PAYLOADS } from "../../testing/schedule-builders.js";
 import { Script, ScriptedExecutor } from "../../testing/scripted-executor.js";
 import { runExecutorWithTimeout, TaskTimeoutError } from "./run-executor-with-timeout.js";
 
 const payload = TaskPayload.of("EMAIL", SAMPLE_PAYLOADS.EMAIL, { maxImportFiles: 20 });
+const logger = new InMemoryLogger();
 
 function setup(...steps: ReturnType<typeof Script.succeed>[]) {
   const clock = new FakeClock("2026-12-04T11:00:00.000Z");
   const executor = new ScriptedExecutor("EMAIL").script(...steps);
   const run = (timeoutMs = 1000) =>
-    runExecutorWithTimeout({ executor, payload, runId: "run-1", attempt: 2, timeoutMs, clock });
+    runExecutorWithTimeout({ executor, payload, runId: "run-1", attempt: 2, timeoutMs, clock, logger });
   return { clock, executor, run };
 }
 
@@ -103,6 +106,7 @@ describe("runExecutorWithTimeout", () => {
       attempt: 1,
       timeoutMs: 1000,
       clock,
+      logger,
     });
 
     expect(outcome).toMatchObject({ kind: "failed", error: { code: "EXECUTOR_ERROR", retryable: false } });
@@ -116,6 +120,7 @@ describe("runExecutorWithTimeout", () => {
       attempt: 1,
       timeoutMs: 1000,
       clock: new FakeClock(),
+      logger,
     });
 
     expect(outcome).toMatchObject({ kind: "failed", error: { code: "EXECUTOR_ERROR", retryable: false } });
@@ -138,8 +143,10 @@ describe("runExecutorWithTimeout", () => {
       attempt: 4,
       timeoutMs: 10,
       clock: new FakeClock(),
+      logger,
     });
 
     expect(seen).toMatchObject({ runId: "run-9", attempt: 4 });
+    expect(seen?.logger).toBe(logger);
   });
 });

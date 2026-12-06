@@ -1,0 +1,30 @@
+meta {
+  name: Upload error: unsupported file type
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/files
+  body: multipartForm
+  auth: none
+}
+
+body:multipart-form {
+  files: @file(../samples/files/customers.csv)
+  files: @file(../samples/files/README.md)
+}
+
+docs {
+  `.md` is not an allowed extension (`.csv`, `.json`, `.txt`), so the whole request is refused with
+  415 UNSUPPORTED_FILE_TYPE and `details: [{ path: "files[1]", … }]`; the valid first file is not
+  stored either (US4-AS3). A declared type that contradicts the extension gets the same answer.
+}
+
+tests {
+  test("415 UNSUPPORTED_FILE_TYPE naming the file by position", function () {
+    expect(res.getStatus()).to.equal(415);
+    expect(res.getBody().error.code).to.equal("UNSUPPORTED_FILE_TYPE");
+    expect(res.getBody().error.details[0].path).to.equal("files[1]");
+  });
+}

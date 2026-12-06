@@ -2,6 +2,7 @@
 import "reflect-metadata";
 import { readFileSync, writeSync } from "node:fs";
 import {
+  checkDirectories,
   ConfigError,
   formatConfigError,
   loadConfig,
@@ -12,10 +13,17 @@ import {
 /** `EX_CONFIG` from sysexits.h: the configuration is invalid; nothing was started. */
 const EX_CONFIG = 78;
 
-/** Invalid configuration → every issue on stderr, exit 78, before any Nest object exists (US4). */
+/** Invalid configuration or a missing file area → every issue on stderr, exit 78, before any Nest object exists (US4). */
 function loadConfigOrExit(): WorkerConfig {
   try {
-    return loadConfig(workerSchema, process.env);
+    const config = loadConfig(workerSchema, process.env);
+    // 004 research R13: the read area and the upload area must exist; the worker only reads them.
+    const issues = checkDirectories([
+      { variable: "FILES_BASE_DIR", path: config.filesBaseDir },
+      { variable: "UPLOADS_DIR", path: config.uploadsDir },
+    ]);
+    if (issues.length > 0) throw new ConfigError(issues);
+    return config;
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
     const { record, text } = formatConfigError("worker", error);

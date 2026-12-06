@@ -1,5 +1,6 @@
 import { TaskError, TaskPayload } from "@sta/domain";
 import { describe, expect, it } from "vitest";
+import { InMemoryLogger } from "./in-memory-logger.js";
 import { SAMPLE_PAYLOADS } from "./schedule-builders.js";
 import { Script, ScriptedExecutor } from "./scripted-executor.js";
 
@@ -7,7 +8,10 @@ const payload = TaskPayload.of("FILE_READ", SAMPLE_PAYLOADS.FILE_READ, { maxImpo
 
 function ctx(attempt = 1) {
   const controller = new AbortController();
-  return { controller, ctx: { signal: controller.signal, runId: "run-1", attempt } };
+  return {
+    controller,
+    ctx: { signal: controller.signal, runId: "run-1", attempt, logger: new InMemoryLogger() },
+  };
 }
 
 describe("ScriptedExecutor", () => {

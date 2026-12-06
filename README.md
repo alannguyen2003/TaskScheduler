@@ -144,7 +144,7 @@ Full contract, payloads and error codes: [`docs/api-contract.md`](docs/api-contr
 
 ### Schedules API
 
-Feature `002` adds the schedule endpoints above (except `/api/files`, which arrives with feature `004`). Runs are stored as `pending` and handed to the scheduler; the worker executes them when they are due (see [Execution and engines](#execution-and-engines)).
+Feature `002` adds the schedule endpoints above; feature `004` adds `/api/files` (see [Task types](#task-types)). Runs are stored as `pending` and handed to the scheduler; the worker executes them when they are due (see [Execution and engines](#execution-and-engines)).
 
 **Create** a one-off task (answers `201 Created` with the schedule summary, including `nextRunAt`):
 
@@ -240,11 +240,72 @@ pnpm vitest run --project e2e apps/worker/test                                  
 
 The engine contract suite (`describeSchedulerEngineContract`) runs against both `BullMqScheduler` and `DbPollingScheduler`. The worker e2e tests run every flow once per engine.
 
-**Executors**: until feature `004`, every task type is handled by a stub executor. It succeeds with `{ stub: true, type, runId, attempt }` without touching files or sending mail. Feature `004` swaps in the real handlers without changing the execution path.
+**Executors**: each task type has its real handler (feature `004`), plugged into the same execution path. A handler only reads the payload, the file areas and the mail server. It records counts and sizes in its logs, never file content, form values, addresses or bodies.
+
+<a id="task-types"></a>
+
+### Task types
+
+Every successful run stores its `result` (JSON, at most 64 KB), returned by `GET /api/schedules/:id/runs` as `items[].result`. A failed attempt stores a run-level error code (see [Run errors](#run-errors)). Payload rules: [`specs/002-schedule-api/contracts/task-payloads.md`](specs/002-schedule-api/contracts/task-payloads.md); result shapes: [`specs/004-task-handlers/contracts/task-results.md`](specs/004-task-handlers/contracts/task-results.md) and the `*Result` components in Swagger.
+
+| Type | Payload | Result | Typical errors |
+|---|---|---|---|
+| `FILE_READ` | `path` (relative to the read area), `encoding` (`utf8` · `utf16le` · `latin1` · `ascii`, default `utf8`), `previewChars` (1–2000, default 500) | `{ path, sizeBytes, mimeType, lineCount, sha256, preview }` | `FILE_NOT_FOUND`, `FILE_ACCESS_DENIED` |
+| `FILE_IMPORT` | `files`: 1 to `MAX_IMPORT_FILES` entries, each `{ "fileRef": "upl_…" }` (an upload) or `{ "path": "…" }` (the read area); `format` (`csv` · `json` · `auto`, default `auto`); optional `dataset` label | `{ total, succeeded, failed, rowsImported, files: [{ ref, status: "imported", rows } \| { ref, status: "failed", error: { code, message } }] }` | per file: `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `PARSE_ERROR`; the run fails only when every file fails |
+| `FORM_FILL` | `template: { fields: [{ key, type, required, default? }], output }` with `{{key}}` placeholders, and `data` | `{ output }`: the template with every placeholder filled; a placeholder that is a whole string keeps its value's type | `TEMPLATE_FIELD_MISSING`, `TEMPLATE_FIELD_INVALID` |
+| `EMAIL` | `to` (1–50), optional `cc` / `bcc` (≤ 50 each), `subject`, `body`, `isHtml` (default `false`) | `{ messageId, accepted, rejected }` | `MAIL_SEND_FAILED` (retried), `MAIL_REJECTED` |
+
+**File import**: each file is parsed on its own, in payload order. CSV needs a header row; every data row becomes an object keyed by the header. JSON must be an array of objects. With `auto`, `.csv` and `.json` files go by their extension; any other file is JSON when its first non-blank character is `[`, CSV otherwise. The rows of every imported file are stored together in `imported_records` (run, attempt, source file, row number, dataset, data). A failed file stores none. A retried run keeps exactly one copy of each row, from the attempt that succeeded.
+
+**Uploads** (`POST /api/files`, multipart, field `files`): upload first, then reference the files from a `FILE_IMPORT`.
+
+```bash
+curl -F files=@samples/files/customers.csv -F files=@samples/files/orders.json http://localhost:3000/api/files
+# 201 { "files": [{ "fileRef": "upl_…", "originalName": "customers.csv", "sizeBytes": 62, "mimeType": "text/csv" }, …] }
+```
+
+- 1 to `MAX_IMPORT_FILES` files (default 20), each at most `MAX_UPLOAD_MB` MiB (default 10), with the extension `.csv`, `.json` or `.txt`. A declared content type must be empty, `application/octet-stream` or match the extension.
+- All or nothing: any refused file refuses the whole request, and nothing is stored. Over the size limit → `413 PAYLOAD_TOO_LARGE`; a wrong extension or contradicting type → `415 UNSUPPORTED_FILE_TYPE` (`details` name the file as `files[i]`); no files, too many, or a file under another field → `400 VALIDATION_ERROR`. Messages never echo a file name or content.
+- A file is stored under its reference (`<UPLOADS_DIR>/upl_…`), read-only, and can be imported any number of times. The original name is only echoed.
+- multer writes incoming parts to `<UPLOADS_DIR>/.incoming` first. They are removed on success and on every refusal. A file left there by a crash is not swept; retention is out of scope, so delete such files by hand if needed.
+
+<a id="run-errors"></a>
+
+**Run errors** (`lastError.code`, `attempts[].errorCode`): a permanent error fails the run at once; a retryable one schedules another attempt while attempts remain.
+
+| Code | Retryable | Meaning |
+|---|---|---|
+| `FILE_NOT_FOUND` | no | the path or upload reference names no regular file |
+| `FILE_ACCESS_DENIED` | no | outside its area (links included), or no permission |
+| `FILE_TOO_LARGE` | no | a file imported by path is over `MAX_UPLOAD_MB` |
+| `PARSE_ERROR` | no | not valid CSV or JSON, empty, or not UTF-8; the message names the first bad row |
+| `TEMPLATE_FIELD_MISSING` / `TEMPLATE_FIELD_INVALID` | no | a required value is missing, or a value does not match its field type |
+| `MAIL_SEND_FAILED` | yes | the mail server is unreachable or refused temporarily |
+| `MAIL_REJECTED` | no | the mail server refused the message or every recipient for good |
+| `EXECUTOR_ERROR` | yes (no for a result over 64 KB) | an unexpected failure; see the worker logs |
+| `TASK_TIMEOUT` | yes | the attempt exceeded the schedule's `timeoutMs` |
+| `RUN_STALLED` | yes | the worker was lost mid-attempt |
+
+**File areas and mail** (see `.env.example`):
+
+| Setting | Compose | `pnpm dev` |
+|---|---|---|
+| `FILES_BASE_DIR` — read area for `FILE_READ` and path imports (worker, read-only) | `./samples/files` mounted at `/data/files:ro` | the absolute path of `<repo>/samples/files` |
+| `UPLOADS_DIR` — upload area (api writes, worker reads) | the `uploads` volume at `/data/uploads`, shared by api and worker | an absolute path such as `<repo>/.data/uploads` (git-ignored); create it first |
+| `MAX_UPLOAD_MB` | `10` | `10` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_FROM` | `mailpit` / `1025` / `scheduler@local.test` | `localhost` / `1025` |
+
+Both directories must exist at startup (the api also needs write access to `UPLOADS_DIR`). Otherwise the service exits with code 78. Paths are resolved inside their area only: absolute paths, `..` and links out of the area are refused. The containers run as uid 1000 (`node`), so a bind-mounted upload directory must be writable by that uid; the named `uploads` volume needs nothing.
+
+[`samples/files`](samples/files/) is the sample read area: `hello.txt`, `latin1.txt`, `nested/notes.txt` for `FILE_READ`, and `customers.csv`, `orders.json`, `broken.csv` for imports and uploads.
+
+**Mail**: outside production, `SMTP_HOST` must be local (`localhost`, `127.0.0.1`, `::1` or `mailpit`), so no real mail is ever sent. Every message lands in Mailpit: open http://localhost:8025 to read it.
 
 ### API collection
 
 A [Bruno](https://www.usebruno.com/) collection in [`api-collection/`](api-collection/) covers every endpoint. In Bruno, choose **Open Collection**, select the `api-collection` folder, then pick the **local** environment (`baseUrl: http://localhost:3000`). Each request asserts its status code and the `X-Correlation-Id` response header.
+
+For imports, run **files / Upload files** first: it keeps the two references as `fileRef1` and `fileRef2` for **schedules / Import uploaded files**. **errors / Upload error: file too large** needs a generated file (not committed); its docs give the one-line command.
 
 ### Project structure
 
@@ -264,7 +325,7 @@ docs/       requirements, architecture, API contract, Spec Kit prompts
 - [x] `001` Foundation — monorepo, Docker, logging, error handling, health checks
 - [x] `002` Schedule API — create, push, list, detail, cancel/pause/resume, idempotency
 - [x] `003` Scheduler engine — both engines, retry, timeout, cron, recovery
-- [ ] `004` Task handlers — file read, file import, form fill, email
+- [x] `004` Task handlers — file read, file import, form fill, email
 - [ ] `005` Web dashboard
 - [ ] `006` Deliverables — API collection, test report, architecture summary
 

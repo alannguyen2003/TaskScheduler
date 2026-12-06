@@ -1,0 +1,3 @@
+Hello from the read area.
+This file has three lines.
+The last one has no line break.

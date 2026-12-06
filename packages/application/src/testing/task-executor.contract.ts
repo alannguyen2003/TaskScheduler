@@ -1,5 +1,6 @@
 import { TaskError, type JsonValue, type TaskPayload } from "@sta/domain";
 import type { ExecutionContext, TaskExecutor } from "../ports/task-executor.js";
+import { InMemoryLogger } from "./in-memory-logger.js";
 import type { TestApi } from "./test-api.js";
 
 export interface TaskExecutorHarness {
@@ -17,7 +18,7 @@ const MAX_MESSAGE = 500;
 const UPPER_SNAKE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/;
 
 function context(attempt = 1, signal: AbortSignal = new AbortController().signal): ExecutionContext {
-  return { signal, runId: "0193a3f2-0000-7000-8000-00000000c0de", attempt };
+  return { signal, runId: "0193a3f2-0000-7000-8000-00000000c0de", attempt, logger: new InMemoryLogger() };
 }
 
 /** Settles with "late" if `promise` has not settled after `ms` of real time. */

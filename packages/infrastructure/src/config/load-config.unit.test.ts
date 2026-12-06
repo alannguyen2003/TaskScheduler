@@ -315,4 +315,98 @@ describe("loadConfig", () => {
       expect(JSON.stringify(issues)).not.toContain(SENTINEL);
     }
   });
+
+  // 004 T010 — task handler settings (specs/004-task-handlers/contracts/configuration.md).
+  it("applies the 004 defaults: upload settings to both services, read area and SMTP to the worker only", () => {
+    const worker = loadConfig(workerSchema, validBase);
+    const api = loadConfig(apiSchema, validBase);
+
+    expect(worker).toMatchObject({
+      filesBaseDir: "/data/files",
+      uploadsDir: "/data/uploads",
+      maxUploadMb: 10,
+      smtpHost: "localhost",
+      smtpPort: 1025,
+      smtpFrom: "scheduler@local.test",
+    });
+    expect(api).toMatchObject({ uploadsDir: "/data/uploads", maxUploadMb: 10, maxImportFiles: 20 });
+    for (const key of ["filesBaseDir", "smtpHost", "smtpPort", "smtpFrom"])
+      expect(api).not.toHaveProperty(key);
+  });
+
+  it("accepts valid 004 settings at their bounds", () => {
+    const low = loadConfig(workerSchema, {
+      ...validBase,
+      FILES_BASE_DIR: "/srv/files",
+      UPLOADS_DIR: "/srv/uploads",
+      MAX_UPLOAD_MB: "1",
+      SMTP_HOST: "mailpit",
+      SMTP_PORT: "1",
+      SMTP_FROM: "noreply@example.test",
+    });
+    const high = loadConfig(workerSchema, { ...validBase, MAX_UPLOAD_MB: "100", SMTP_PORT: "65535" });
+
+    expect(low).toMatchObject({
+      filesBaseDir: "/srv/files",
+      uploadsDir: "/srv/uploads",
+      maxUploadMb: 1,
+      smtpHost: "mailpit",
+      smtpPort: 1,
+      smtpFrom: "noreply@example.test",
+    });
+    expect(high).toMatchObject({ maxUploadMb: 100, smtpPort: 65_535 });
+  });
+
+  it("rejects invalid 004 settings with static reasons that never echo the value", () => {
+    const issues = issuesOf(() =>
+      loadConfig(workerSchema, {
+        ...validBase,
+        FILES_BASE_DIR: `relative/${SENTINEL}`,
+        UPLOADS_DIR: `./${SENTINEL}`,
+        MAX_UPLOAD_MB: "101",
+        SMTP_HOST: `bad host ${SENTINEL}`,
+        SMTP_PORT: "0",
+        SMTP_FROM: `not-an-email-${SENTINEL}`,
+      }),
+    );
+
+    expect(issues).toEqual([
+      { variable: "FILES_BASE_DIR", reason: "must be an absolute path" },
+      { variable: "UPLOADS_DIR", reason: "must be an absolute path" },
+      { variable: "MAX_UPLOAD_MB", reason: "must be an integer between 1 and 100" },
+      { variable: "SMTP_HOST", reason: "must be a host name or IP address" },
+      { variable: "SMTP_PORT", reason: "must be an integer between 1 and 65535" },
+      { variable: "SMTP_FROM", reason: "must be an email address" },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain(SENTINEL);
+  });
+
+  it("refuses a non-local SMTP_HOST outside production (FR-032)", () => {
+    for (const nodeEnv of ["development", "test", undefined]) {
+      expect(
+        issuesOf(() =>
+          loadConfig(workerSchema, { ...validBase, NODE_ENV: nodeEnv, SMTP_HOST: "smtp.example.com" }),
+        ),
+      ).toEqual([
+        {
+          variable: "SMTP_HOST",
+          reason: "must be a local mail host outside production (localhost, 127.0.0.1, ::1, mailpit)",
+        },
+      ]);
+    }
+  });
+
+  it("accepts the local mail hosts in every environment, and any host in production", () => {
+    for (const nodeEnv of ["development", "test", "production"]) {
+      for (const host of ["localhost", "127.0.0.1", "::1", "mailpit", "MAILPIT"]) {
+        expect(loadConfig(workerSchema, { ...validBase, NODE_ENV: nodeEnv, SMTP_HOST: host }).smtpHost).toBe(
+          host,
+        );
+      }
+    }
+    expect(
+      loadConfig(workerSchema, { ...validBase, NODE_ENV: "production", SMTP_HOST: "smtp.example.com" })
+        .smtpHost,
+    ).toBe("smtp.example.com");
+  });
 });

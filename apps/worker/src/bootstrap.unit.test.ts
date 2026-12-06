@@ -41,6 +41,12 @@ const config: WorkerConfig = Object.freeze({
   misfireThresholdMs: 60_000,
   dbPollIntervalMs: 1000,
   dbLeaseMs: 60_000,
+  filesBaseDir: "/data/files",
+  uploadsDir: "/data/uploads",
+  maxUploadMb: 10,
+  smtpHost: "localhost",
+  smtpPort: 1025,
+  smtpFrom: "scheduler@local.test",
 });
 
 /** Records the lifecycle calls the bootstrap makes, in order, into a shared journal. */

@@ -8,6 +8,9 @@ x-app-env: &app-env # Container addresses always win over the localhost values i
   SCHEDULER_ENGINE: ${SCHEDULER_ENGINE:-bullmq}
   NODE_ENV: production
   LOG_PRETTY: "false"
+  # Mail only ever goes to the local Mailpit catcher (004 FR-032), whatever .env says.
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
 
 x-app-defaults: &app-defaults
   env_file:
@@ -15,9 +18,6 @@ x-app-defaults: &app-defaults
       required: false
   restart: unless-stopped
   stop_grace_period: 15s # api: SHUTDOWN_GRACE_MS (10 s) + 5 s; the worker overrides it
-  volumes:
-    - files:/data/files
-    - uploads:/data/uploads
   depends_on:
     postgres:
       condition: service_healthy
@@ -67,6 +67,9 @@ services:
       <<: *app-env
     ports:
       - "3000:3000"
+    volumes:
+      # The upload area (UPLOADS_DIR): the api writes, the worker reads. The api reads no other area.
+      - uploads:/data/uploads
 
   worker:
     <<: *app-defaults
@@ -77,6 +80,17 @@ services:
     stop_grace_period: 40s
     environment:
       <<: *app-env
+    volumes:
+      # The read area (FILES_BASE_DIR) for FILE_READ and path imports: the repository's samples, read-only.
+      - ./samples/files:/data/files:ro
+      - uploads:/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
   web:
     build:
@@ -91,5 +105,4 @@ services:
 
 volumes:
   pgdata:
-  files:
   uploads:

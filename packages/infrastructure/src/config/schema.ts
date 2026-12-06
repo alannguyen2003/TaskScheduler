@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
@@ -46,6 +47,25 @@ function isIanaTimezone(value: string): boolean {
   }
 }
 
+/** A DNS host name (RFC 1123 labels) or an IPv4/IPv6 address. */
+const HOST_NAME =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+function isHost(value: string): boolean {
+  return isIP(value) !== 0 || HOST_NAME.test(value);
+}
+
+/** Mail hosts allowed outside production (FR-032): only a local catcher such as Mailpit. */
+export const LOCAL_MAIL_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "::1", "mailpit"];
+
+const absolutePath = (fallback: string) => text("must be an absolute path", isAbsolute).default(fallback);
+const emailAddress = text("must be an email address", (value) => z.email().safeParse(value).success);
+
+// 004 upload settings, shared by the api (multer limits) and the worker (path-import size limit).
+const uploads = {
+  UPLOADS_DIR: { key: "uploadsDir", schema: absolutePath("/data/uploads") },
+  MAX_UPLOAD_MB: { key: "maxUploadMb", schema: integer(1, 100).default(10) },
+} as const satisfies Record<string, VariableSpec>;
+
 const timeoutMs = (fallback: number) => integer(1000, 300_000).default(fallback);
 
 const databaseUrl = urlWithScheme(["postgres:", "postgresql:"], "must be a postgres:// or postgresql:// URL");
@@ -92,6 +112,8 @@ const api = {
   TIMEOUT_FORM_FILL_MS: { key: "timeoutFormFillMs", schema: timeoutMs(5000) },
   TIMEOUT_EMAIL_MS: { key: "timeoutEmailMs", schema: timeoutMs(15_000) },
   MAX_IMPORT_FILES: { key: "maxImportFiles", schema: integer(1, 100).default(20) },
+  // 004 task handlers (specs/004-task-handlers/contracts/configuration.md).
+  ...uploads,
 } as const satisfies Record<string, VariableSpec>;
 
 const worker = {
@@ -113,6 +135,16 @@ const worker = {
   MISFIRE_THRESHOLD_MS: { key: "misfireThresholdMs", schema: integer(1000, 86_400_000).default(60_000) },
   DB_POLL_INTERVAL_MS: { key: "dbPollIntervalMs", schema: integer(100, 60_000).default(1000) },
   DB_LEASE_MS: { key: "dbLeaseMs", schema: integer(1000, 3_600_000).default(60_000) },
+  // 004 task handlers (specs/004-task-handlers/contracts/configuration.md). SMTP_HOST is also
+  // checked against LOCAL_MAIL_HOSTS outside production, in loadConfig (a cross-field rule).
+  FILES_BASE_DIR: { key: "filesBaseDir", schema: absolutePath("/data/files") },
+  ...uploads,
+  SMTP_HOST: {
+    key: "smtpHost",
+    schema: text("must be a host name or IP address", isHost).default("localhost"),
+  },
+  SMTP_PORT: { key: "smtpPort", schema: integer(1, 65_535).default(1025) },
+  SMTP_FROM: { key: "smtpFrom", schema: emailAddress.default("scheduler@local.test") },
 } as const satisfies Record<string, VariableSpec>;
 
 export interface BaseConfig {
@@ -136,6 +168,8 @@ export interface ApiConfig extends BaseConfig {
   readonly timeoutFormFillMs: number;
   readonly timeoutEmailMs: number;
   readonly maxImportFiles: number;
+  readonly uploadsDir: string;
+  readonly maxUploadMb: number;
 }
 
 export interface WorkerConfig extends BaseConfig {
@@ -149,6 +183,12 @@ export interface WorkerConfig extends BaseConfig {
   readonly misfireThresholdMs: number;
   readonly dbPollIntervalMs: number;
   readonly dbLeaseMs: number;
+  readonly filesBaseDir: string;
+  readonly uploadsDir: string;
+  readonly maxUploadMb: number;
+  readonly smtpHost: string;
+  readonly smtpPort: number;
+  readonly smtpFrom: string;
 }
 
 /** A service's configuration schema: its variables and the typed config they produce. */

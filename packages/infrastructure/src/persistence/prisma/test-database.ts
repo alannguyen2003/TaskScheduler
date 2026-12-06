@@ -36,7 +36,9 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     databaseUrl,
     prisma,
     truncate: async () => {
-      await prisma.$executeRawUnsafe("TRUNCATE scheduler_jobs, run_attempts, task_runs, schedules");
+      await prisma.$executeRawUnsafe(
+        "TRUNCATE imported_records, uploaded_files, scheduler_jobs, run_attempts, task_runs, schedules",
+      );
     },
     stop: async () => {
       await prisma.$disconnect();

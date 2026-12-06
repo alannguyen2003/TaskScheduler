@@ -1,0 +1,61 @@
+meta {
+  name: Fill an invoice form (FORM_FILL push, US2)
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/schedules/push
+  body: json
+  auth: none
+}
+
+headers {
+  X-Correlation-Id: bruno-create-form-fill
+}
+
+body:json {
+  {
+    "idempotencyKey": "{{invoiceKey}}",
+    "source": "erp",
+    "type": "FORM_FILL",
+    "payload": {
+      "template": {
+        "fields": [
+          { "key": "name", "type": "string", "required": true },
+          { "key": "amount", "type": "number", "required": true },
+          { "key": "currency", "type": "string", "required": false, "default": "VND" }
+        ],
+        "output": {
+          "customer": "{{name}}",
+          "invoice": { "total": "{{amount}}", "currency": "{{currency}}" }
+        }
+      },
+      "data": { "name": "Nguyen Van A", "amount": 150000 }
+    },
+    "scheduleAt": "{{inFiveSeconds}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("inFiveSeconds", new Date(Date.now() + 5 * 1000).toISOString());
+  bru.setVar("invoiceKey", "invoice-" + Date.now());
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("scheduleId", res.getBody().id);
+}
+
+docs {
+  Pushes the invoice example five seconds ahead, leaving out the optional `currency` (default VND).
+  A few seconds later, "List runs" shows `success` with `result`:
+  `{ "output": { "customer": "Nguyen Van A", "invoice": { "total": 150000, "currency": "VND" } } }`.
+  `total` is a number because its placeholder is the whole string (FR-026).
+}
+
+tests {
+  test("201 created, FORM_FILL", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().type).to.equal("FORM_FILL");
+  });
+}

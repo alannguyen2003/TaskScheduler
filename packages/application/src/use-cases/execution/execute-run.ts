@@ -89,6 +89,7 @@ export class ExecuteRun {
       attempt: attempt.attemptNo,
       timeoutMs,
       clock: this.deps.clock,
+      logger: this.deps.logger.child(fields),
     });
 
     await this.#finish(attempt, outcome, timeoutMs, correlationId, fields);

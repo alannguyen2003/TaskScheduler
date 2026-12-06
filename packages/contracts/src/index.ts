@@ -23,6 +23,7 @@ export {
   FileReadPayloadSchema,
   FormFieldType,
   FormFillPayloadSchema,
+  matchesFieldType,
   MAX_EMAIL_BODY_BYTES,
   pathProblem,
   RelativePathSchema,
@@ -69,3 +70,24 @@ export {
   type ScheduleSummaryPage,
   type Timing,
 } from "./schedules/responses.js";
+// 004-task-handlers
+export {
+  EmailResultSchema,
+  FileImportResultSchema,
+  FileReadResultSchema,
+  FormFillResultSchema,
+  RunErrorCode,
+  TaskResultSchemas,
+  type EmailResult,
+  type FileImportResult,
+  type FileReadResult,
+  type FormFillResult,
+} from "./schedules/results.js";
+export {
+  ALLOWED_UPLOAD_EXTENSIONS,
+  UPLOAD_FIELD,
+  UploadedFileSchema,
+  UploadFilesResponseSchema,
+  type UploadedFile,
+  type UploadFilesResponse,
+} from "./files.js";

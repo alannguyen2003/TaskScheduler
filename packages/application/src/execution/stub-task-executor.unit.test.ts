@@ -1,6 +1,7 @@
 // 003 T037 — the production stand-in executor (FR-031).
 import { TaskPayload } from "@sta/domain";
 import { describe, expect, it } from "vitest";
+import { InMemoryLogger } from "../testing/in-memory-logger.js";
 import { SAMPLE_PAYLOADS } from "../testing/schedule-builders.js";
 import { StubTaskExecutor } from "./stub-task-executor.js";
 
@@ -13,6 +14,7 @@ describe("StubTaskExecutor", () => {
       signal: new AbortController().signal,
       runId: "run-7",
       attempt: 2,
+      logger: new InMemoryLogger(),
     });
 
     expect(executor.type).toBe("FORM_FILL");

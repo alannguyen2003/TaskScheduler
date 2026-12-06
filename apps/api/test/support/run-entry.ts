@@ -29,6 +29,13 @@ const CONFIG_VARIABLES = [
   "MISFIRE_THRESHOLD_MS",
   "DB_POLL_INTERVAL_MS",
   "DB_LEASE_MS",
+  // 004 task handler settings
+  "FILES_BASE_DIR",
+  "UPLOADS_DIR",
+  "MAX_UPLOAD_MB",
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_FROM",
 ];
 
 export interface EntryRun {

@@ -47,7 +47,9 @@ export async function startE2eDatabase(options: E2eDatabaseOptions = {}): Promis
     prisma,
     container,
     truncateSchedules: async () => {
-      await prisma.$executeRawUnsafe("TRUNCATE run_attempts, task_runs, schedules");
+      await prisma.$executeRawUnsafe(
+        "TRUNCATE imported_records, uploaded_files, run_attempts, task_runs, schedules",
+      );
     },
     stop: async () => {
       await prisma.$disconnect();

@@ -1,2 +1,11 @@
 # Shell scripts run inside Linux containers: keep LF even on Windows checkouts.
 *.sh text eol=lf
+
+# 004: the FILE_READ samples are read byte for byte (sizes and hashes are checked).
+samples/files/*.txt -text
+samples/files/nested/*.txt -text
+# The FILE_IMPORT samples (US4): row counts and parse errors are asserted, so bytes stay as committed.
+samples/files/*.csv -text
+samples/files/*.json -text
+# ISO-8859-1 bytes: never re-encoded or normalised.
+samples/files/latin1.txt binary
