@@ -1,6 +1,7 @@
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 import { useFormContext, useFormState } from "react-hook-form";
+import { FIELD_HELP } from "@/shared/lib/presentation";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/shared/ui/collapsible";
 import { Input } from "@/shared/ui/input";
 import type { ScheduleFormValues } from "../form-values";
@@ -15,12 +16,24 @@ export function AdvancedFields() {
   const expanded = open || errors.advanced !== undefined;
   return (
     <Collapsible open={expanded} onOpenChange={setOpen} className="grid gap-3">
-      <CollapsibleTrigger className="flex w-fit items-center gap-1 text-sm font-medium text-neutral-800">
-        <ChevronDownIcon className={expanded ? "size-4 rotate-180" : "size-4"} aria-hidden />
+      <CollapsibleTrigger className="flex w-fit items-center gap-1 rounded-md text-sm font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <ChevronDownIcon
+          className={
+            expanded
+              ? "size-4 rotate-180 motion-safe:transition-transform"
+              : "size-4 motion-safe:transition-transform"
+          }
+          aria-hidden
+        />
         Advanced settings
       </CollapsibleTrigger>
       <CollapsibleContent className="grid gap-4 sm:grid-cols-2">
-        <Field name="advanced.maxAttempts" label="Max attempts" hint="1–10; empty uses the system default">
+        <Field
+          name="advanced.maxAttempts"
+          label="Max attempts"
+          hint="1–10; empty uses the system default · e.g. 3"
+          help={FIELD_HELP.maxAttempts}
+        >
           {(control) => (
             <Input {...control} {...register("advanced.maxAttempts")} type="number" min={1} max={10} />
           )}
@@ -28,7 +41,8 @@ export function AdvancedFields() {
         <Field
           name="advanced.timeoutMs"
           label="Timeout (ms)"
-          hint="1 000–300 000; empty uses the system default"
+          hint="1 000–300 000; empty uses the system default · e.g. 20000 (20 s)"
+          help={FIELD_HELP.timeoutMs}
         >
           {(control) => (
             <Input {...control} {...register("advanced.timeoutMs")} type="number" min={1000} max={300000} />

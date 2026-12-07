@@ -13,7 +13,7 @@ export function FileReadFields() {
         <Field
           name="payload.path"
           label="Path"
-          hint="Relative to the files folder, for example in/customers.csv"
+          hint="Relative to the files folder, for example in/customers.csv · e.g. reports/daily.txt"
         >
           {(control) => <Input {...control} {...register("payload.path")} autoComplete="off" />}
         </Field>

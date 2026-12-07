@@ -11,12 +11,24 @@ export interface ScheduleFormSignals {
   readonly mode: FormMode;
   readonly setUploadsInFlight: (inFlight: boolean) => void;
   readonly setCronRefusal: (reason: string | null) => void;
+  /**
+   * The debounced rule the preview last asked about, so the create summary can read the same
+   * cached answer without a request of its own (006 research R9). Client state, not the answer.
+   */
+  readonly setAskedRule: (rule: AskedRule | null) => void;
+}
+
+/** A recurring rule as the preview asked about it. */
+export interface AskedRule {
+  readonly cronExpr: string;
+  readonly timezone: string;
 }
 
 const SignalsContext = createContext<ScheduleFormSignals>({
   mode: "create",
   setUploadsInFlight: () => undefined,
   setCronRefusal: () => undefined,
+  setAskedRule: () => undefined,
 });
 
 export type ScheduleForm = UseFormReturn<ScheduleFormValues, ValidationContext>;
@@ -26,6 +38,7 @@ export function useScheduleForm(options: { mode: FormMode; defaultValues: Schedu
   const { mode, defaultValues } = options;
   const [uploadsInFlight, setUploadsInFlight] = useState(false);
   const [cronRefusal, setCronRefusal] = useState<string | null>(null);
+  const [askedRule, setAskedRule] = useState<AskedRule | null>(null);
   const context = useMemo<ValidationContext>(
     () => ({ mode, now: () => new Date(), uploadsInFlight, cronRefusal }),
     [mode, uploadsInFlight, cronRefusal],
@@ -37,8 +50,11 @@ export function useScheduleForm(options: { mode: FormMode; defaultValues: Schedu
     mode: "onSubmit",
     reValidateMode: "onChange",
   });
-  const signals = useMemo<ScheduleFormSignals>(() => ({ mode, setUploadsInFlight, setCronRefusal }), [mode]);
-  return { form, signals, uploadsInFlight };
+  const signals = useMemo<ScheduleFormSignals>(
+    () => ({ mode, setUploadsInFlight, setCronRefusal, setAskedRule }),
+    [mode],
+  );
+  return { form, signals, uploadsInFlight, askedRule };
 }
 
 /** Gives the field components the form and its signals. */
