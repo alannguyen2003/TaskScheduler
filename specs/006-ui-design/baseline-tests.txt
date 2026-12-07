@@ -1,0 +1,190 @@
+[web] apps/web/src/app/layout.test.tsx > Layout > redirects / to /schedules
+[web] apps/web/src/app/layout.test.tsx > Layout > renders the three navigation links and marks the active one
+[web] apps/web/src/app/layout.test.tsx > Layout > marks Create, not Schedules, on the create form
+[web] apps/web/src/app/layout.test.tsx > Layout > shows the not-found card for an unknown path
+[web] apps/web/src/services/cron.service.test.ts > previewCron > sends cronExpr, timezone and count in the query string
+[web] apps/web/src/services/cron.service.test.ts > previewCron > turns a 400 INVALID_CRON_EXPRESSION into ApiError
+[web] apps/web/src/services/files.service.test.ts > uploadFiles > POSTs a multipart body with every file under UPLOAD_FIELD and no explicit Content-Type
+[web] apps/web/src/services/files.service.test.ts > uploadFiles > refuses a body that does not match UploadFilesResponseSchema
+[web] apps/web/src/services/files.service.test.ts > uploadFiles > turns a %i into an ApiError
+[web] apps/web/src/services/health.service.test.ts > getReadiness > maps 200 to ready with the engine and checks
+[web] apps/web/src/services/health.service.test.ts > getReadiness > treats a 503 envelope as a valid 'not ready' answer listing the down checks, not a failure
+[web] apps/web/src/services/health.service.test.ts > getReadiness > rethrows other failures
+[web] apps/web/src/services/http-client.test.ts > request > sends a well-formed X-Correlation-Id and parses the success body with the schema
+[web] apps/web/src/services/http-client.test.ts > request > turns an error envelope into an ApiError with every field
+[web] apps/web/src/services/http-client.test.ts > request > maps a non-envelope error body to UNKNOWN_ERROR
+[web] apps/web/src/services/http-client.test.ts > request > maps a network failure to NETWORK_ERROR with status 0
+[web] apps/web/src/services/http-client.test.ts > requestWithMeta > returns status, headers and the parsed body on 2xx
+[web] apps/web/src/services/http-client.test.ts > requestWithMeta > throws the same ApiError as request on an envelope
+[web] apps/web/src/services/http-client.test.ts > requestWithMeta > throws UNKNOWN_ERROR on a non-envelope body and NETWORK_ERROR on a network failure
+[web] apps/web/src/services/http-client.test.ts > request bodies > sends a FormData body without a Content-Type header, so the browser sets the boundary
+[web] apps/web/src/services/http-client.test.ts > request bodies > serializes a JSON body with Content-Type: application/json
+[web] apps/web/src/services/schedules.service.test.ts > listSchedules > builds the query string from the params, leaving out absent and default values
+[web] apps/web/src/services/schedules.service.test.ts > listSchedules > parses the body with ScheduleSummaryPageSchema
+[web] apps/web/src/services/schedules.service.test.ts > listSchedules > refuses a body that does not match the contract
+[web] apps/web/src/services/schedules.service.test.ts > listSchedules > turns a 400 envelope into ApiError
+[web] apps/web/src/services/schedules.service.test.ts > getSchedule and listRuns > GETs the detail and parses it with ScheduleDetailSchema
+[web] apps/web/src/services/schedules.service.test.ts > getSchedule and listRuns > GETs a runs page of 20
+[web] apps/web/src/services/schedules.service.test.ts > getSchedule and listRuns > turns a 404 into ApiError
+[web] apps/web/src/services/schedules.service.test.ts > lifecycle actions > %s PATCHes its path and parses the summary
+[web] apps/web/src/services/schedules.service.test.ts > lifecycle actions > turns a 409 into ApiError with its details
+[web] apps/web/src/services/schedules.service.test.ts > createSchedule > POSTs the JSON body with the Idempotency-Key header; 201 is not a replay
+[web] apps/web/src/services/schedules.service.test.ts > createSchedule > reads 200 with Idempotent-Replayed: true as a replay
+[web] apps/web/src/services/schedules.service.test.ts > createSchedule > turns a 409 into an ApiError carrying the code
+[web] apps/web/src/services/schedules.service.test.ts > pushOnce > POSTs the body to /api/schedules/push; 202 is created, with the schedule id and echoed correlation id
+[web] apps/web/src/services/schedules.service.test.ts > pushOnce > reads a 200 replay with its schedule id
+[web] apps/web/src/services/schedules.service.test.ts > pushOnce > never throws for an HTTP refusal: the code and the envelope's correlation id are kept
+[web] apps/web/src/services/schedules.service.test.ts > pushOnce > never throws when the system is unreachable
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > shows the fields in order: type, type fields, timing, advanced (collapsed), submit
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > switching type replaces the payload fields and keeps timing and advanced values (FR-030)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > shows every problem next to its field and sends nothing (FR-036)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > maps a 400's details to fields, unmatched ones to the form alert, and keeps the input (FR-037)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > lands on the new schedule with a toast (FR-039)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > treats a replay as success and says it was already created
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > sends exactly one request for a double click, and shows Creating… meanwhile (FR-007)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > resends with the same key after a network failure; a new form gets a new key (R7)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > explains a key conflict and offers a new form with a new key
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > asks before leaving with unsaved input (FR-040)
+[web] apps/web/src/features/create-schedule/CreateSchedulePage.test.tsx > CreateSchedulePage > leaves without asking when nothing was typed
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > opens prefilled with a valid push: fresh sim- key, dashboard-sim, count 5, one after another
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > one after another: strictly serialized; 1 created then replays; idempotency held
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > all at once: every request is sent before any answer; the table stays in sending order
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > disables Send, Count, Mode and New key while a batch is in flight; a second click starts nothing (FR-007)
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > shows conflict rows when the input changes under the same key
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > lets a replay through after the time has passed, with a warning (US4-AS5)
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > New key generates another sim- key and clears the results
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > blocks the send when the source is invalid
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > limits the count to 1–20
+[web] apps/web/src/features/push-simulator/PushSimulatorPage.test.tsx > PushSimulatorPage > links each answer's schedule to its detail screen
+[web] apps/web/src/features/schedule-detail/safe-rendering.test.tsx > safe rendering (SC-012) > shows an HTML email body as its source, labelled, without creating elements
+[web] apps/web/src/features/schedule-detail/safe-rendering.test.tsx > safe rendering (SC-012) > shows a file preview holding HTML, and an error message holding markup, as text
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — definition > shows the FR-020 fields, the cron description and the overrides
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — runs and attempts > lists runs; expanding one shows its attempts with lag, error code and a copyable correlation id
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — runs and attempts > pages through runs with ?runsPage
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — lifecycle actions > offers only the actions %s allows
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — lifecycle actions > Cancel asks first: declining sends nothing, confirming sends one PATCH and updates the status
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — lifecycle actions > Pause updates the status and the next run without a reload
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — lifecycle actions > shows a refusal in plain words and refetches the detail (FR-026)
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — lifecycle actions > a double click sends one request (FR-007)
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — not found and errors > shows 'Schedule not found' for %s with a way back
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — not found and errors > keeps the data but marks it out of date when a refresh fails; actions stay usable (FR-005)
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — refresh policy (FR-027) > with only a pending run due in 90 s: silent for 60 s, then one wake-up at about 91 s
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — refresh policy (FR-027) > polls every 3 s while a run is running, keeping expanded runs expanded
+[web] apps/web/src/features/schedule-detail/ScheduleDetailPage.test.tsx > ScheduleDetailPage — refresh policy (FR-027) > stops while the tab is hidden
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — rows > shows the FR-011 columns, and the first cell links to the detail screen
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — rows > shows the total and pages through with Previous and Next
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — filters and address > writes Status and Type to the address and resets to page 1
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — filters and address > debounces the source input and writes only a valid name
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — filters and address > falls back to the default view for invalid values and replaces the address (FR-013)
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — filters and address > goes to the last page when the page is past the end
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — filters and address > clears every filter
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — empty and error states > offers to clear filters when filters hide everything (FR-014)
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — empty and error states > offers to create a schedule when the system is empty
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — empty and error states > shows the code and correlation id, and Retry refetches
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — empty and error states > the Refresh button refetches
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — refresh policy > makes no request for 60 s while every row is idle (SC-005)
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — refresh policy > wakes once at the due time, polls every 3 s while running, then stops
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — refresh policy > stops polling while the tab is hidden and resumes when visible
+[web] apps/web/src/features/schedules-list/SchedulesListPage.test.tsx > SchedulesListPage — refresh policy > keeps the rows but marks them out of date when a refresh fails, and Retry recovers (FR-005)
+[web] apps/web/src/shared/hooks/use-debounced-value.test.ts > useDebouncedValue > returns the first value at once and a new one only after the delay
+[web] apps/web/src/shared/hooks/use-debounced-value.test.ts > useDebouncedValue > restarts the delay on every change, so only the last value lands
+[web] apps/web/src/shared/hooks/use-debounced-value.test.ts > useDebouncedValue > clears its timer on unmount
+[web] apps/web/src/shared/lib/error-message.test.ts > describeError > explains an already-cancelled schedule
+[web] apps/web/src/shared/lib/error-message.test.ts > describeError > says the system cannot be reached on NETWORK_ERROR
+[web] apps/web/src/shared/lib/error-message.test.ts > describeError > falls back to the server message for an unknown code
+[web] apps/web/src/shared/lib/error-message.test.ts > describeError > always exposes code and correlationId, even for a non-ApiError
+[web] apps/web/src/shared/lib/labels.test.ts > labels > gives every schedule status, run status and attempt outcome a label and a tone
+[web] apps/web/src/shared/lib/labels.test.ts > labels > names every task type
+[web] apps/web/src/shared/lib/labels.test.ts > labels > gives the four cancel reasons their plain-words text
+[web] apps/web/src/shared/lib/time.test.ts > formatInstant > names the zone
+[web] apps/web/src/shared/lib/time.test.ts > formatInstant > honours a given zone
+[web] apps/web/src/shared/lib/time.test.ts > formatLag > shows milliseconds with a humanized form
+[web] apps/web/src/shared/lib/time.test.ts > formatLag > shows a dash for null
+[web] apps/web/src/shared/lib/time.test.ts > datetime-local helpers > round-trips a local value to an ISO instant
+[web] apps/web/src/shared/lib/time.test.ts > datetime-local helpers > returns null for an unparsable value
+[web] apps/web/src/shared/lib/time.test.ts > timezoneOptions > lists Asia/Ho_Chi_Minh first, once
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > runInProgress > is true while running
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > runInProgress > is true for pending or retrying once nextAttemptAt is reached
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > runInProgress > is false for pending in the future
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > runInProgress > falls back to scheduledAt when nextAttemptAt is null
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > runInProgress > is false for terminal statuses
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > rowInProgress > is true while the last run is running
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > rowInProgress > is true once nextRunAt is reached
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > rowInProgress > is false when nextRunAt is null or in the future and nothing runs
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > nextRefetchDelay > is 3000 when anything is in progress
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > nextRefetchDelay > is otherwise the time to the earliest future due time plus 1000
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > nextRefetchDelay > ignores due times already passed when nothing is in progress
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > nextRefetchDelay > is capped at one hour
+[web] apps/web/src/shared/lib/work-in-progress.test.ts > nextRefetchDelay > is false when there is nothing to wait for
+[web] apps/web/src/shared/ui/shared-ui.test.tsx > StatusBadge > shows the status as visible text, not only a colour (FR-006)
+[web] apps/web/src/shared/ui/shared-ui.test.tsx > CodeBlock > renders markup as text (FR-009)
+[web] apps/web/src/shared/ui/shared-ui.test.tsx > CodeBlock > collapses long text and expands it on demand
+[web] apps/web/src/shared/ui/shared-ui.test.tsx > CopyButton > copies the value and has an accessible name
+[web] apps/web/src/shared/ui/shared-ui.test.tsx > ErrorState > shows the message, code and correlation id, and retries
+[web] apps/web/src/shared/schedule-form/issue-paths.test.ts > issuePathToField > maps the server path %j to %j
+[web] apps/web/src/shared/schedule-form/issue-paths.test.ts > issuePathToField > accepts zod paths (arrays) as well as server paths (strings)
+[web] apps/web/src/shared/schedule-form/issue-paths.test.ts > issuePathToField > maps form-fill paths to the template rows, the output text and the data inputs
+[web] apps/web/src/shared/schedule-form/issue-paths.test.ts > issuePathToField > maps file-read and file-import paths
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > accepts a valid %s
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > UI-only checks (data-model §3.4) > blocks a one-off time that does not parse
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > UI-only checks (data-model §3.4) > blocks a one-off time at or before now in create mode
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > UI-only checks (data-model §3.4) > blocks output-shape text that is not JSON
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > UI-only checks (data-model §3.4) > blocks empty and repeated form-fill keys, on the row
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > UI-only checks (data-model §3.4) > blocks while an upload is in flight
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > UI-only checks (data-model §3.4) > blocks a rule the preview refused, but not one whose preview is unavailable
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > contracts rules, on the right field > %s
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > contracts rules, on the right field > reports a data type mismatch and a missing required value on the row's data input
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > push mode > reports an invalid idempotency key and source
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > validateScheduleForm > push mode > lets a past one-off time through with a warning (US4-AS5); create mode blocks it
+[web] apps/web/src/shared/schedule-form/resolver.test.ts > scheduleResolver > returns nested errors for React Hook Form and the values when valid
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toCreateRequest > maps a one-off EMAIL, leaving out empty cc, bcc and advanced values
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toCreateRequest > sends cc, bcc and advanced values when given
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toCreateRequest > sends cronExpr (trimmed) and timezone for recurring timing, and no scheduleAt
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toCreateRequest > maps upload and path files to { fileRef } and { path }, and leaves out an empty dataset
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toCreateRequest > keys form-fill data by row key, leaves out empty optional values and parses the output
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toCreateRequest > gives no data for rows whose key is empty or repeated
+[web] apps/web/src/shared/schedule-form/to-request.test.ts > toPushRequest > adds idempotencyKey and source (trimmed) to the create body
+[web] apps/web/src/features/push-simulator/lib/simulation.test.ts > deriveOutcome > %s → %s
+[web] apps/web/src/features/push-simulator/lib/simulation.test.ts > summarize > counts outcomes and distinct schedules; one created + replays of it holds
+[web] apps/web/src/features/push-simulator/lib/simulation.test.ts > summarize > does not hold with two created, or replays naming two schedules
+[web] apps/web/src/features/push-simulator/lib/simulation.test.ts > summarize > holds with no schedule created when every answer is a conflict or an error
+[web] apps/web/src/features/schedule-detail/components/ResultViewer.test.tsx > ResultViewer > file read: path, size, content type, line count, fingerprint and preview
+[web] apps/web/src/features/schedule-detail/components/ResultViewer.test.tsx > ResultViewer > file import: totals, then each file with its outcome, rows or error
+[web] apps/web/src/features/schedule-detail/components/ResultViewer.test.tsx > ResultViewer > form fill: the filled output
+[web] apps/web/src/features/schedule-detail/components/ResultViewer.test.tsx > ResultViewer > email: message id, accepted and rejected recipients
+[web] apps/web/src/features/schedule-detail/components/ResultViewer.test.tsx > ResultViewer > shows the raw JSON on demand
+[web] apps/web/src/features/schedule-detail/components/ResultViewer.test.tsx > ResultViewer > shows only the raw JSON for a result that does not parse
+[web] apps/web/src/features/schedule-detail/lib/action-availability.test.ts > actionsFor > %s → %j
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > parseListParams > gives the defaults for an empty address
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > parseListParams > parses each parameter on its own
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > parseListParams > drops an invalid value and keeps the valid ones
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > parseListParams > accepts only page sizes 10, 20, 50 and 100
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > toSearchParams > leaves defaults out
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > toSearchParams > writes every non-default value
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > toSearchParams > round-trips through parseListParams
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > withFilter > applies the change and goes back to page 1
+[web] apps/web/src/features/schedules-list/lib/list-params.test.ts > withFilter > removes a filter set to undefined
+[web] apps/web/src/features/system-status/components/ReadinessIndicator.test.tsx > ReadinessIndicator > shows 'API ready' when /ready answers 200
+[web] apps/web/src/features/system-status/components/ReadinessIndicator.test.tsx > ReadinessIndicator > shows 'API not ready' and the down checks on 503
+[web] apps/web/src/features/system-status/components/ReadinessIndicator.test.tsx > ReadinessIndicator > shows 'API unreachable' on a network error
+[web] apps/web/src/features/system-status/components/ReadinessIndicator.test.tsx > ReadinessIndicator > rechecks exactly once per click on 'Recheck'
+[web] apps/web/src/features/system-status/components/ReadinessIndicator.test.tsx > ReadinessIndicator > never polls: no extra request after 60 s (Principle IX)
+[web] apps/web/src/shared/schedule-form/components/FileImportFields.test.tsx > FileImportFields > uploads a selection once and lists both files with their sizes
+[web] apps/web/src/shared/schedule-form/components/FileImportFields.test.tsx > FileImportFields > shows the reason for a refused upload and adds none of the files
+[web] apps/web/src/shared/schedule-form/components/FileImportFields.test.tsx > FileImportFields > adds a relative path row, which makes the form valid
+[web] apps/web/src/shared/schedule-form/components/FileImportFields.test.tsx > FileImportFields > blocks submission while an upload is in flight
+[web] apps/web/src/shared/schedule-form/components/FileImportFields.test.tsx > FileImportFields > removes a file from the list
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > opens prefilled with a working example
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > adds a required number row with a labelled number input; empty is an error
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > keeps the value on rename and clears it on a retype it no longer fits
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > shows an error on a row with a repeated or empty key, with no data input
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > removes a row's data input with the row
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > reorders rows
+[web] apps/web/src/shared/schedule-form/components/FormFillFields.test.tsx > FormFillFields > refuses output-shape text that is not JSON
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > asks once, 400 ms after the last keystroke, and never while typing
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > shows Calculating…, then the description and 5 times with both zones named
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > never shows an answer for a rule that has since changed (FR-034a)
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > explains a refused rule and blocks submission
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > says the preview is unavailable when unreachable, and still allows submission
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > lists Asia/Ho_Chi_Minh first and selects it by default
+[web] apps/web/src/shared/schedule-form/components/TimingFields.test.tsx > TimingFields > refuses a one-off time in the past
