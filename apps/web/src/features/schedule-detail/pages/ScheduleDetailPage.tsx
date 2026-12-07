@@ -42,6 +42,7 @@ export function ScheduleDetailPage() {
           <EmptyState
             icon={SearchX}
             title="Schedule not found"
+            titleAs="h1"
             description="There is no schedule with this id."
             action={
               <Link to="/schedules" className={buttonVariants({ variant: "outline" })}>

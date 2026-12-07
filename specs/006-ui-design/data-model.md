@@ -31,7 +31,7 @@ pair meets WCAG 2.1 AA (FR-012). The ratios are rechecked in the browser audit
 | `--color-border` | `#e5e5e5` | card, input and table borders | (decorative) |
 | `--color-border-strong` | `#8f8f8f` | input, select, checkbox and chip borders (UI boundaries, WCAG 1.4.11) | 3.2:1 |
 | `--color-foreground` | `#171717` | body text, headings | 17.9:1 |
-| `--color-muted-foreground` | `#737373` | descriptions, hints, captions, "—" | 4.74:1 (4.54:1 on background) |
+| `--color-muted-foreground` | `#6b6b6b` | descriptions, hints, captions, "—", table headers | 5.33:1 (5.11:1 on background, 4.89:1 on surface-muted) |
 | `--color-primary` | `#171717` | primary buttons, current nav bar, selected card border | — |
 | `--color-primary-foreground` | `#ffffff` | text on primary | 17.9:1 |
 | `--color-ring` | `#171717` | focus ring (2 px + 2 px white offset) | ≥ 3:1 vs white and background |

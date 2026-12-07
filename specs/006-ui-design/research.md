@@ -57,7 +57,7 @@ Choices:
 - **Accent / primary**: near-black `#171717` (neutral-900), as the spec's assumption asks. Used
   for primary buttons and for the current navigation item (a 3 px bar plus bold text).
 - **Background** `#fafafa`, **surface** white, **border** `#e5e5e5`.
-- **Muted text** `#737373` minimum (4.74:1 on white, 4.54:1 on `#fafafa`). The 005 code's
+- **Muted text** `#6b6b6b` (5.33:1 on white, 5.11:1 on `#fafafa`, 4.89:1 on `#f5f5f5`; `#737373` was 4.34:1 on `#f5f5f5`, found by the T079 axe scan). The 005 code's
   `text-neutral-400` on text (2.5:1) is replaced.
 - **Focus ring**: 2 px `#171717` with a 2 px white offset (≥ 3:1 against both).
 - **Font**: the system UI stack. No web font: it would need a download or a new dependency.
