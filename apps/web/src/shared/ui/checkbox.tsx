@@ -7,10 +7,10 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        "peer size-4 shrink-0 rounded-[4px] border border-neutral-300 bg-white shadow-xs " +
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 " +
-          "disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-neutral-900 " +
-          "data-[state=checked]:bg-neutral-900 data-[state=checked]:text-white",
+        "peer size-4 shrink-0 rounded-[4px] border border-border-strong bg-surface shadow-xs " +
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 " +
+          "disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary " +
+          "data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground",
         className,
       )}
       {...props}

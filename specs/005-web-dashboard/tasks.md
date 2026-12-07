@@ -512,10 +512,13 @@ Each task names its file, and the path shows its layer:
   - check that the dialogs trap focus and close on Esc, that run expand buttons expose `aria-expanded`, and that the live regions exist on the list and the detail screen.
   Fix it in place, without weakening any test.
 - [X] T084 Run the full gates: `pnpm lint && pnpm lint:arch && pnpm typecheck && pnpm test`, with both engines' contract suites included. Then `docker compose up --build` and confirm all six services are healthy, then `SCHEDULER_ENGINE=db docker compose up --build`. Fix the causes; never weaken tests, lint or architecture rules
-- [ ] T085 Run the [quickstart.md](./quickstart.md) §2 manual walkthrough on the compose stack, on both engines:
+- [X] T085 Run the [quickstart.md](./quickstart.md) §2 manual walkthrough on the compose stack, on both engines:
   - record each success criterion's result (SC-001–SC-012), with timings, interaction counts and Network-tab observations, in a short "Validation" note at the end of `specs/005-web-dashboard/quickstart.md`;
   - turn any failure into a fix task here before closing.
-- [ ] T086 Set `specs/005-web-dashboard/spec.md` **Status** to `Implemented`
+- [X] T087 Fix the stale upstream address in `apps/web/nginx.conf` (found by T085 on 2026-12-07). After `SCHEDULER_ENGINE=db docker compose up --build` recreates `api`, every proxied `/api` call returns 502 until `web` restarts, because nginx resolved `api` only at startup.
+  - Fix: add `resolver 127.0.0.11 valid=10s ipv6=off;` (Docker's embedded DNS), then `set $api_upstream http://api:3000;` and `proxy_pass $api_upstream;` in the proxied location. Keep the same paths, headers and `X-Correlation-Id` forwarding. Because the variable carries no URI, the request URI is passed unchanged.
+  - Verify: `docker compose up --build -d`, then `SCHEDULER_ENGINE=db docker compose up --build -d` **without** restarting `web`. `curl :5173/api/cron-preview?...` must return 200, and `/ready` through `:5173` must name `db`.
+- [X] T086 Set `specs/005-web-dashboard/spec.md` **Status** to `Implemented`
 
 ---
 

@@ -1,5 +1,6 @@
 import { matchesFieldType, type FormFieldType } from "@sta/contracts";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useId } from "react";
 import { Controller, useController, useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -84,6 +85,7 @@ export function FormFillFields() {
   const rows = useWatch({ control, name: "payload.fields" });
   const outputJson = useWatch({ control, name: "payload.outputJson" });
   const rowsError = useFieldError("payload.fields");
+  const rowsHintId = useId();
 
   /** A retyped row keeps its value only while it still fits (Clarifications Q4). */
   function retype(index: number, type: FormFieldType) {
@@ -97,11 +99,14 @@ export function FormFillFields() {
   return (
     <div className="grid gap-5">
       <section aria-labelledby="form-fill-fields" className="grid gap-2">
-        <h3 id="form-fill-fields" className="text-sm font-medium text-neutral-800">
+        <h3 id="form-fill-fields" className="text-sm font-medium text-foreground">
           Template fields
         </h3>
+        <p id={rowsHintId} className="text-xs text-muted-foreground">
+          Each field needs a key and a type · e.g. key customer, type text
+        </p>
         <div
-          className="hidden grid-cols-[1fr_8rem_5rem_1fr_auto] gap-2 text-xs text-neutral-500 sm:grid"
+          className="hidden grid-cols-[1fr_8rem_5rem_1fr_auto] gap-2 text-xs text-muted-foreground sm:grid"
           aria-hidden
         >
           <span>Key</span>
@@ -122,7 +127,12 @@ export function FormFillFields() {
                   liveError={rows[index] !== undefined ? rowKeyProblem(rows, index) : null}
                 >
                   {(props) => (
-                    <Input {...props} {...register(`payload.fields.${index}.key`)} autoComplete="off" />
+                    <Input
+                      {...props}
+                      aria-describedby={[props["aria-describedby"], rowsHintId].filter(Boolean).join(" ")}
+                      {...register(`payload.fields.${index}.key`)}
+                      autoComplete="off"
+                    />
                   )}
                 </Field>
                 <Field name={`payload.fields.${index}.type`} label={`Type of field ${n}`} srOnlyLabel>
@@ -218,9 +228,10 @@ export function FormFillFields() {
       </section>
 
       <section aria-labelledby="form-fill-data" className="grid gap-3">
-        <h3 id="form-fill-data" className="text-sm font-medium text-neutral-800">
+        <h3 id="form-fill-data" className="text-sm font-medium text-foreground">
           Data
         </h3>
+        <p className="text-xs text-muted-foreground">A value for each key · e.g. customer = Ada</p>
         {rows.some((_row, index) => rowKeyProblem(rows, index) === null) ? (
           <div className="grid gap-3 sm:grid-cols-2">
             {rows.map((row, index) =>
@@ -228,14 +239,14 @@ export function FormFillFields() {
             )}
           </div>
         ) : (
-          <p className="text-sm text-neutral-500">Give a field a key to fill in its value.</p>
+          <p className="text-sm text-muted-foreground">Give a field a key to fill in its value.</p>
         )}
       </section>
 
       <Field
         name="payload.outputJson"
         label="Output shape (JSON)"
-        hint="Use {{key}} to insert a field's value"
+        hint={'Use {{key}} to insert a field\'s value · e.g. { "name": "string" }'}
         liveError={jsonProblem(outputJson)}
       >
         {(props) => (

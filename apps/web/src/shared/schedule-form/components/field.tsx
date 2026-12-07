@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { get, useFormState } from "react-hook-form";
+import { HelpTip } from "@/shared/ui/help-tip";
 import { Label } from "@/shared/ui/label";
 import type { ScheduleFormValues } from "../form-values";
 import { errorSlot } from "../resolver";
@@ -27,6 +28,8 @@ export function Field(props: {
   liveError?: string | null;
   /** Keep the label for assistive technology only (rows under visible column headers). */
   srOnlyLabel?: boolean;
+  /** A "?" button beside the label (006 R7); a `FIELD_HELP` entry fits. Never inside the label. */
+  help?: { readonly term: string; readonly text: ReactNode };
   children: (control: FieldControlProps) => ReactNode;
 }) {
   const id = useId();
@@ -36,16 +39,25 @@ export function Field(props: {
   const describedBy = [hintId, errorId].filter(Boolean).join(" ");
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor={id} className={props.srOnlyLabel === true ? "sr-only" : undefined}>
-        {props.label}
-      </Label>
+      {props.help === undefined ? (
+        <Label htmlFor={id} className={props.srOnlyLabel === true ? "sr-only" : undefined}>
+          {props.label}
+        </Label>
+      ) : (
+        <div className="flex items-center gap-1">
+          <Label htmlFor={id} className={props.srOnlyLabel === true ? "sr-only" : undefined}>
+            {props.label}
+          </Label>
+          <HelpTip term={props.help.term}>{props.help.text}</HelpTip>
+        </div>
+      )}
       {props.children({
         id,
         "aria-invalid": error !== undefined,
         ...(describedBy !== "" ? { "aria-describedby": describedBy } : {}),
       })}
       {props.hint !== undefined && (
-        <p id={hintId} className="text-xs text-neutral-500">
+        <p id={hintId} className="text-xs text-muted-foreground">
           {props.hint}
         </p>
       )}
@@ -58,7 +70,7 @@ export function Field(props: {
 export function FieldMessage({ id, message }: { id?: string | undefined; message: string | undefined }) {
   if (message === undefined) return null;
   return (
-    <p id={id} className="text-sm text-red-700">
+    <p id={id} className="text-sm text-danger-fg">
       {message}
     </p>
   );

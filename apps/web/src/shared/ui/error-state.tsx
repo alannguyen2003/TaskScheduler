@@ -1,5 +1,5 @@
 import { describeError } from "@/shared/lib/error-message";
-import { cn } from "@/shared/lib/utils";
+import { Alert } from "./alert";
 import { Button } from "./button";
 
 export interface ErrorStateProps {
@@ -13,29 +13,27 @@ export interface ErrorStateProps {
 export function ErrorState({ error, onRetry, retrying = false, className }: ErrorStateProps) {
   const { message, code, correlationId } = describeError(error);
   return (
-    <div
+    <Alert
+      tone="error"
       role="alert"
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-sm",
-        className,
-      )}
+      className={className}
+      title={message}
+      action={
+        onRetry && (
+          <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
+            Retry
+          </Button>
+        )
+      }
     >
-      <div className="flex flex-col gap-1">
-        <p className="font-medium text-red-900">{message}</p>
-        <p className="text-xs text-red-800">
-          Code <span className="font-mono">{code}</span>
-          {correlationId !== undefined && (
-            <>
-              {" · "}Reference <span className="font-mono">{correlationId}</span>
-            </>
-          )}
-        </p>
-      </div>
-      {onRetry && (
-        <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-          Retry
-        </Button>
-      )}
-    </div>
+      <p className="text-xs">
+        Code <span className="font-mono">{code}</span>
+        {correlationId !== undefined && (
+          <>
+            {" · "}Reference <span className="font-mono break-all">{correlationId}</span>
+          </>
+        )}
+      </p>
+    </Alert>
   );
 }

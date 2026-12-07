@@ -19,17 +19,23 @@ export function ReadinessIndicator() {
     );
   } else {
     badge = (
-      <span className="flex items-center gap-2">
+      <span className="flex flex-col items-start gap-1">
         <Badge variant="warning">API not ready</Badge>
-        <span className="text-xs text-neutral-500">down: {data.down.join(", ")}</span>
+        <span className="text-xs break-words text-muted-foreground">down: {data.down.join(", ")}</span>
       </span>
     );
   }
 
   return (
-    <div className="flex items-center gap-2" aria-live="polite">
+    <div className="flex flex-col items-start gap-2" aria-live="polite">
       {badge}
-      <Button variant="ghost" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="w-full"
+        onClick={() => void refetch()}
+        disabled={isFetching}
+      >
         Recheck
       </Button>
     </div>

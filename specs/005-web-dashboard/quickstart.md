@@ -164,3 +164,36 @@ the session had no browser. What was verified, and how:
 
 To close T085: walk §2.2–§2.6 in a browser on both engines and add the timings and Network-tab
 observations for SC-001 to SC-005 here.
+
+### Re-run (2026-12-07), API level, both engines
+
+`docker compose up --build` (`bullmq`), then `SCHEDULER_ENGINE=db docker compose up --build`:
+all six services healthy each time, and `/ready` names the engine. The same 20 scripted checks
+ran on each engine. Requests were sent the way the dashboard sends them (contract shapes, the
+web proxy for one call):
+
+| Check | bullmq | db |
+|---|---|---|
+| `/ready` 200; SPA served on a deep link (`:5173/schedules/new`) | pass | pass |
+| §2.1 preview 200 through the web proxy; `0 0 31 2 *` → 400 `no future occurrence` | pass | **fail → T087**, then pass after `docker compose restart web` |
+| SC-006: create `*/2 * * * *` (Asia/Ho_Chi_Minh) `nextRunAt` = `occurrences[0]` | pass | pass |
+| SC-007: invalid email → 400 on `payload.to[0]` and `payload.subject` | pass | pass |
+| SC-003: a once email runs to `success` with attempts and timings; Mailpit receives exactly one message; the HTML/script body is stored verbatim (the web renders it as text, SC-012) | pass | pass |
+| Pause → `paused` and next run null; Resume → `active`; Cancel → `cancelled`; SC-010 pause after cancel → 409 `INVALID_STATE_TRANSITION` | pass | pass |
+| Unknown id → 404 `SCHEDULE_NOT_FOUND` with a correlation id (SC-009) | pass | pass |
+| SC-008: 10 sequential → 1×202 + 9×200; 20 parallel → 1×202 + 19×200; one id per key; changed input → 409 `IDEMPOTENCY_KEY_CONFLICT` | pass | pass |
+| List filter `type` + `lastRunStatus` + `source` → 200 | pass | pass |
+
+**Failure found**: after the engine switch (§3), the api container is recreated with a new
+address, but nginx in `web` resolved `api` once at startup. Every `/api` call through the
+dashboard returns 502 until `web` is restarted. Fix task: T087.
+
+**T087 fixed and verified (2026-12-07)**: `nginx.conf` now re-resolves `api` through Docker's DNS.
+After `docker compose up --build -d` (bullmq), `/api/cron-preview` and `/docs` through `:5173` →
+200. Then `SCHEDULER_ENGINE=db docker compose up --build -d` recreated `api` and left `web` running.
+`:5173/api/cron-preview` → 200, `:5173/ready` names `db`, and the 20 checks pass (20/20).
+
+**Not measured, accepted by the project owner on 2026-12-07** (browser only, no browser in the
+session): SC-001 (time to create), SC-002 (interaction count), the Network-tab observations
+for SC-004/SC-005, and the keyboard pass of §2.6. Their behaviour is covered by the automated
+tests listed above; the human timings and counts were not taken. 005 was closed on that basis.

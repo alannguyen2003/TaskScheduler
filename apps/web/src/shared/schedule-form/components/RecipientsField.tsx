@@ -48,13 +48,13 @@ export function RecipientsField({
               {recipients.map((address, index) => (
                 <li
                   key={`${address}-${index}`}
-                  className="flex items-center gap-1 rounded-full bg-neutral-100 py-0.5 pr-1 pl-2.5 text-sm"
+                  className="flex max-w-full items-center gap-1 rounded-sm border border-border-strong bg-surface py-0.5 pr-1 pl-2.5 text-sm break-all"
                 >
                   {address}
                   <button
                     type="button"
                     aria-label={`Remove ${address}`}
-                    className="rounded-full p-0.5 hover:bg-neutral-200"
+                    className="shrink-0 rounded-full p-0.5 hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     onClick={() => field.onChange(recipients.filter((_, i) => i !== index))}
                   >
                     <XIcon className="size-3" aria-hidden />

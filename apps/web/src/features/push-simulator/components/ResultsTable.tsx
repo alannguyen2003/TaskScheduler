@@ -13,7 +13,7 @@ const OUTCOME: Record<PushOutcome, { text: string; tone: "success" | "info" | "w
 };
 
 const column = createColumnHelper<PushAnswer>();
-const dash = <span className="text-neutral-400">—</span>;
+const dash = <span className="text-muted-foreground">—</span>;
 
 const columns = [
   column.accessor("index", { header: "#" }),
@@ -32,7 +32,11 @@ const columns = [
       return id === undefined ? (
         dash
       ) : (
-        <Link to={`/schedules/${id}`} className="font-mono text-xs underline underline-offset-2">
+        <Link
+          to={`/schedules/${id}`}
+          title={id}
+          className="block max-w-40 truncate rounded-sm font-mono text-xs underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
           {id}
         </Link>
       );
@@ -45,7 +49,9 @@ const columns = [
         dash
       ) : (
         <span className="flex items-center gap-1">
-          <span className="font-mono text-xs">{getValue()}</span>
+          <span className="max-w-40 truncate font-mono text-xs" title={getValue()}>
+            {getValue()}
+          </span>
           <CopyButton value={getValue()} label="correlation id" />
         </span>
       ),

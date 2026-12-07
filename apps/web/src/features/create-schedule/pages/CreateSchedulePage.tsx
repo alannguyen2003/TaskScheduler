@@ -10,10 +10,13 @@ import { applyServerErrors } from "@/shared/schedule-form/resolver";
 import { toCreateRequest } from "@/shared/schedule-form/to-request";
 import { ScheduleFormProvider, useScheduleForm } from "@/shared/schedule-form/use-schedule-form";
 import { Button } from "@/shared/ui/button";
-import { Card, CardContent } from "@/shared/ui/card";
+import { Alert } from "@/shared/ui/alert";
 import { ErrorState } from "@/shared/ui/error-state";
+import { PageHeader } from "@/shared/ui/page-header";
 import { toast } from "@/shared/ui/sonner";
+import { FormSection } from "../components/FormSection";
 import { LeaveFormDialog } from "../components/LeaveFormDialog";
+import { ScheduleSummary } from "../components/ScheduleSummary";
 import { useCreateSchedule } from "../hooks/use-create-schedule";
 import { useLeaveGuard } from "../hooks/use-leave-guard";
 
@@ -23,7 +26,7 @@ const isConflict = (error: unknown) => error instanceof ApiError && error.code =
 export function CreateSchedulePage() {
   const navigate = useNavigate();
   const [defaultValues] = useState(() => emptyFormValues());
-  const { form, signals } = useScheduleForm({ mode: "create", defaultValues });
+  const { form, signals, askedRule } = useScheduleForm({ mode: "create", defaultValues });
   const { mutation, resetKey } = useCreateSchedule();
   const [failure, setFailure] = useState<unknown>(null);
   const [conflict, setConflict] = useState<ApiError | null>(null);
@@ -65,48 +68,71 @@ export function CreateSchedulePage() {
   }
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-4">
-      <h1 className="text-xl font-semibold">Create schedule</h1>
+    <div className="flex flex-col gap-6 max-xl:pb-24">
+      <PageHeader
+        breadcrumb={[{ to: "/schedules", label: "All schedules" }, { label: "New schedule" }]}
+        title="Create schedule"
+        description="Choose what to run and when; the summary shows what will be created."
+      />
       <ScheduleFormProvider form={form} signals={signals}>
         <form
           noValidate
           // handleSubmit is built inside the handler, so onValid (which uses a ref) never runs in render.
           onSubmit={(event) => void form.handleSubmit(onValid)(event)}
-          className="grid gap-4"
           aria-label="Create schedule"
         >
-          <Card>
-            <CardContent className="grid gap-6 pt-6">
-              <TaskTypeFields />
-              <hr className="border-neutral-200" />
-              <TimingFields />
-              <hr className="border-neutral-200" />
-              <AdvancedFields />
-            </CardContent>
-          </Card>
-
-          {errors.root?.message !== undefined && (
-            <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-              The system refused part of the request: {errors.root.message}
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="flex min-w-0 flex-col gap-6">
+              <FormSection number={1} title="Task type" description="What the schedule will do.">
+                <TaskTypeFields part="choice" />
+              </FormSection>
+              <FormSection number={2} title="Task details" description="What the chosen task needs.">
+                <TaskTypeFields part="fields" />
+              </FormSection>
+              <FormSection
+                number={3}
+                title="Timing"
+                description="Once at a set time, or on a repeating rule."
+              >
+                <TimingFields />
+              </FormSection>
+              <FormSection
+                number={4}
+                title="Advanced"
+                description="Optional; empty uses the system defaults."
+              >
+                <AdvancedFields />
+              </FormSection>
             </div>
-          )}
-          {conflict !== null && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-            >
-              <span>{describeError(conflict).message}.</span>
-              <Button variant="outline" size="sm" onClick={startNewForm}>
-                Start a new form
-              </Button>
+            <div className="self-start xl:sticky xl:top-6">
+              <ScheduleSummary
+                askedRule={askedRule}
+                busy={busy}
+                alerts={
+                  <>
+                    {errors.root?.message !== undefined && (
+                      <Alert tone="error" role="alert">
+                        The system refused part of the request: {errors.root.message}
+                      </Alert>
+                    )}
+                    {conflict !== null && (
+                      <Alert
+                        tone="warning"
+                        role="alert"
+                        action={
+                          <Button variant="outline" size="sm" onClick={startNewForm}>
+                            Start a new form
+                          </Button>
+                        }
+                      >
+                        {describeError(conflict).message}.
+                      </Alert>
+                    )}
+                    {failure !== null && <ErrorState error={failure} />}
+                  </>
+                }
+              />
             </div>
-          )}
-          {failure !== null && <ErrorState error={failure} />}
-
-          <div className="flex justify-end">
-            <Button type="submit" disabled={busy}>
-              {busy ? "Creating…" : "Create schedule"}
-            </Button>
           </div>
         </form>
       </ScheduleFormProvider>

@@ -6,6 +6,7 @@ import { useController, useFormContext } from "react-hook-form";
 import { uploadFiles } from "@/services/files.service";
 import { describeError } from "@/shared/lib/error-message";
 import { groupDigits } from "@/shared/lib/time";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -75,18 +76,19 @@ export function FileImportFields() {
           disabled={upload.isPending}
           aria-describedby={`${uploadId}-hint`}
         />
-        <p id={`${uploadId}-hint`} className="text-xs text-neutral-500">
-          {ALLOWED_UPLOAD_EXTENSIONS.join(", ")}; uploaded as soon as you choose them
+        <p id={`${uploadId}-hint`} className="text-xs text-muted-foreground">
+          {ALLOWED_UPLOAD_EXTENSIONS.join(", ")}; uploaded as soon as you choose them · e.g. customers.csv or
+          orders.json
         </p>
         {upload.isPending && (
-          <p className="text-sm text-neutral-600" role="status">
+          <Alert tone="info" role="status">
             Uploading…
-          </p>
+          </Alert>
         )}
         {upload.isError && (
-          <p role="alert" className="text-sm text-red-700">
+          <Alert tone="error" role="alert">
             {describeError(upload.error).message}. No file from that selection was added.
-          </p>
+          </Alert>
         )}
       </div>
 
@@ -114,22 +116,22 @@ export function FileImportFields() {
 
       <div className="grid gap-1.5">
         {entries.length > 0 ? (
-          <ul aria-label="Files" className="divide-y rounded-md border border-neutral-200 text-sm">
+          <ul aria-label="Files" className="divide-y divide-border rounded-md border border-border text-sm">
             {entries.map((entry, index) => (
               <li
                 key={`${nameOf(entry)}-${index}`}
                 className="flex items-center justify-between gap-2 px-3 py-1.5"
               >
-                <span className="flex items-baseline gap-2">
-                  <span className="font-mono">{nameOf(entry)}</span>
-                  <span className="text-xs text-neutral-500">
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="font-mono break-all">{nameOf(entry)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
                     {entry.kind === "upload" ? `${groupDigits(entry.sizeBytes)} bytes` : "path"}
                   </span>
                 </span>
                 <button
                   type="button"
                   aria-label={`Remove ${nameOf(entry)}`}
-                  className="rounded p-1 hover:bg-neutral-100"
+                  className="rounded p-1 hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => remove(index)}
                 >
                   <XIcon className="size-3.5" aria-hidden />
@@ -138,7 +140,7 @@ export function FileImportFields() {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-neutral-500">No files yet: upload some or add a path (1–20).</p>
+          <p className="text-sm text-muted-foreground">No files yet: upload some or add a path (1–20).</p>
         )}
         <FieldMessage message={filesError} />
       </div>
@@ -153,7 +155,11 @@ export function FileImportFields() {
             </Select>
           )}
         </Field>
-        <Field name="payload.dataset" label="Dataset" hint="Optional label for the imported rows">
+        <Field
+          name="payload.dataset"
+          label="Dataset"
+          hint="Optional label for the imported rows · e.g. customers"
+        >
           {(control) => <Input {...control} {...register("payload.dataset")} autoComplete="off" />}
         </Field>
       </div>

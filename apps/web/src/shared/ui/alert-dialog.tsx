@@ -16,7 +16,7 @@ export function AlertDialogContent({
       <AlertDialogPrimitive.Content
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 " +
-            "rounded-lg border border-neutral-200 bg-white p-6 shadow-lg",
+            "rounded-lg border border-border bg-surface p-6 shadow-overlay",
           className,
         )}
         {...props}
@@ -42,7 +42,7 @@ export function AlertDialogDescription({
   ...props
 }: ComponentProps<typeof AlertDialogPrimitive.Description>) {
   return (
-    <AlertDialogPrimitive.Description className={cn("text-sm text-neutral-600", className)} {...props} />
+    <AlertDialogPrimitive.Description className={cn("text-sm text-muted-foreground", className)} {...props} />
   );
 }
 

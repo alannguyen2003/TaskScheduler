@@ -20,7 +20,7 @@ export function Pagination({
 }: PaginationProps) {
   const last = lastPageOf(total, pageSize);
   return (
-    <div className="flex items-center justify-between gap-3 text-sm text-neutral-600">
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
       <span>
         {total} {total === 1 ? noun[0] : noun[1]}
       </span>

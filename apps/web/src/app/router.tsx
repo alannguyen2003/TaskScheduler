@@ -1,19 +1,39 @@
-import { createBrowserRouter, Navigate, type RouteObject } from "react-router";
+import { createBrowserRouter, Link, Navigate, type RouteObject } from "react-router";
 import { CreateSchedulePage } from "@/features/create-schedule/pages/CreateSchedulePage";
 import { PushSimulatorPage } from "@/features/push-simulator/pages/PushSimulatorPage";
 import { ScheduleDetailPage } from "@/features/schedule-detail/pages/ScheduleDetailPage";
 import { SchedulesListPage } from "@/features/schedules-list/pages/SchedulesListPage";
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { SearchX } from "lucide-react";
+import { buttonVariants } from "@/shared/ui/button";
+import { Card } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { PageHeader } from "@/shared/ui/page-header";
 import { Layout } from "./layout";
 
 function NotFound() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Page not found</CardTitle>
-      </CardHeader>
-      <CardContent>There is nothing at this address.</CardContent>
-    </Card>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Page not found"
+        description="The address you opened does not match any screen."
+        actions={
+          <Link to="/schedules/new" className={buttonVariants()}>
+            New schedule
+          </Link>
+        }
+      />
+      <Card>
+        <EmptyState
+          icon={SearchX}
+          title="There is nothing at this address."
+          action={
+            <Link to="/schedules" className={buttonVariants({ variant: "outline" })}>
+              Back to schedules
+            </Link>
+          }
+        />
+      </Card>
+    </div>
   );
 }
 
