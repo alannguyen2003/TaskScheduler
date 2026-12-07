@@ -19,12 +19,12 @@ export function CodeBlock({ text, label, className }: CodeBlockProps) {
   return (
     <figure className={cn("flex flex-col gap-1", className)}>
       {label !== undefined && (
-        <figcaption className="text-xs font-medium text-neutral-500">{label}</figcaption>
+        <figcaption className="text-xs font-medium text-muted-foreground">{label}</figcaption>
       )}
       <pre
         className={cn(
-          "overflow-auto rounded-md border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs " +
-            "whitespace-pre-wrap break-all text-neutral-800",
+          "overflow-auto rounded-md border border-border bg-surface-muted p-3 font-mono text-xs " +
+            "whitespace-pre-wrap break-all text-foreground",
           expanded ? "max-h-96" : "max-h-24",
         )}
       >

@@ -10,9 +10,9 @@ export function Select({ className, children, ...props }: ComponentProps<"select
   return (
     <select
       className={cn(
-        "flex h-9 w-full rounded-md border border-neutral-200 bg-white px-3 py-1 text-sm shadow-xs " +
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 " +
-          "disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-red-400",
+        "flex h-9 w-full rounded-md border border-border-strong bg-surface text-foreground px-3 py-1 text-sm shadow-xs " +
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 " +
+          "disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger aria-invalid:ring-1 aria-invalid:ring-danger",
         className,
       )}
       {...props}
