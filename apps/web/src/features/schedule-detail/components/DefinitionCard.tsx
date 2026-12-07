@@ -9,18 +9,18 @@ import { PayloadView } from "./PayloadView";
 function Row({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
-    <div className="grid grid-cols-[10rem_1fr] gap-2 text-sm">
-      <dt id={id} className="text-neutral-500">
+    <div className="grid grid-cols-[10rem_minmax(0,1fr)] gap-2 text-sm xl:grid-cols-[8rem_minmax(0,1fr)]">
+      <dt id={id} className="text-muted-foreground">
         {label}
       </dt>
-      <dd className="min-w-0 break-words text-neutral-900" aria-labelledby={id}>
+      <dd className="min-w-0 break-words text-foreground" aria-labelledby={id}>
         {children}
       </dd>
     </div>
   );
 }
 
-const none = <span className="text-neutral-400">—</span>;
+const none = <span className="text-muted-foreground">—</span>;
 
 /** The definition (FR-020): timing with the rule's description, input, origin, overrides. */
 export function DefinitionCard({ schedule }: { schedule: ScheduleDetail }) {
@@ -46,10 +46,10 @@ export function DefinitionCard({ schedule }: { schedule: ScheduleDetail }) {
             ) : (
               <span className="flex flex-col gap-1">
                 <span className="flex flex-wrap items-baseline gap-2">
-                  <code className="font-mono">{timing.cronExpr}</code>
-                  <span className="text-neutral-500">in {timing.timezone}</span>
+                  <code className="font-mono break-all">{timing.cronExpr}</code>
+                  <span className="text-muted-foreground">in {timing.timezone}</span>
                 </span>
-                <span className="text-neutral-700">
+                <span className="text-foreground">
                   {preview.kind === "ready"
                     ? preview.preview.description
                     : preview.kind === "loading"
@@ -62,7 +62,7 @@ export function DefinitionCard({ schedule }: { schedule: ScheduleDetail }) {
           <Row label="Source">{schedule.source ?? none}</Row>
           <Row label="Idempotency key">
             {schedule.idempotencyKey !== null ? (
-              <span className="font-mono">{schedule.idempotencyKey}</span>
+              <span className="font-mono break-all">{schedule.idempotencyKey}</span>
             ) : (
               none
             )}
@@ -74,7 +74,7 @@ export function DefinitionCard({ schedule }: { schedule: ScheduleDetail }) {
           <Row label="Shown in">{browserZone()}</Row>
         </dl>
         <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold text-neutral-900">Input</h3>
+          <h3 className="text-sm font-semibold text-foreground">Input</h3>
           <PayloadView type={schedule.type} payload={schedule.payload} />
         </section>
       </CardContent>

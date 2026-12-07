@@ -8,15 +8,15 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[10rem_1fr] gap-2 text-sm">
-      <dt className="text-neutral-500">{label}</dt>
-      <dd className="min-w-0 break-words text-neutral-900">{children}</dd>
+    <div className="grid grid-cols-[10rem_minmax(0,1fr)] xl:grid-cols-[8rem_minmax(0,1fr)] gap-2 text-sm">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words text-foreground">{children}</dd>
     </div>
   );
 }
 
 function List({ items, empty = "—" }: { items: readonly string[]; empty?: string }) {
-  if (items.length === 0) return <span className="text-neutral-400">{empty}</span>;
+  if (items.length === 0) return <span className="text-muted-foreground">{empty}</span>;
   return (
     <ul className="flex flex-col gap-0.5">
       {items.map((item, i) => (
@@ -60,7 +60,7 @@ export function PayloadView({ type, payload }: { type: TaskType; payload: unknow
       return (
         <dl className="flex flex-col gap-2">
           <Field label="Path">
-            <span className="font-mono">{read.path}</span>
+            <span className="font-mono break-all">{read.path}</span>
           </Field>
           <Field label="Encoding">{read.encoding}</Field>
           <Field label="Preview length">{read.previewChars} characters</Field>
@@ -75,7 +75,7 @@ export function PayloadView({ type, payload }: { type: TaskType; payload: unknow
             <List items={files.files.map((file) => file.fileRef ?? file.path ?? "")} />
           </Field>
           <Field label="Format">{files.format}</Field>
-          <Field label="Dataset">{files.dataset ?? <span className="text-neutral-400">—</span>}</Field>
+          <Field label="Dataset">{files.dataset ?? <span className="text-muted-foreground">—</span>}</Field>
         </dl>
       );
     }

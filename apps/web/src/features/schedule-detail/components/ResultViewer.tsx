@@ -9,8 +9,8 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[9rem_1fr] gap-2 text-sm">
-      <dt className="text-neutral-500">{label}</dt>
+    <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-2 text-sm">
+      <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 break-all">{children}</dd>
     </div>
   );
@@ -24,13 +24,13 @@ function Layout({ type, result }: { type: TaskType; result: unknown }): ReactNod
         <div className="flex flex-col gap-2">
           <dl className="flex flex-col gap-1">
             <Field label="Path">
-              <span className="font-mono">{read.path}</span>
+              <span className="font-mono break-all">{read.path}</span>
             </Field>
             <Field label="Size">{`${groupDigits(read.sizeBytes)} bytes`}</Field>
             <Field label="Content type">{read.mimeType}</Field>
             <Field label="Lines">{read.lineCount}</Field>
             <Field label="SHA-256">
-              <span className="font-mono text-xs">{read.sha256}</span>
+              <span className="font-mono text-xs break-all">{read.sha256}</span>
             </Field>
           </dl>
           <CodeBlock text={read.preview} label="Preview" />
@@ -45,7 +45,7 @@ function Layout({ type, result }: { type: TaskType; result: unknown }): ReactNod
           <ul className="flex flex-col gap-1">
             {report.files.map((file, i) => (
               <li key={`${file.ref}-${i}`} className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs">{file.ref}</span>
+                <span className="font-mono text-xs break-all">{file.ref}</span>
                 {file.status === "imported" ? (
                   <>
                     <Badge variant="success">Imported</Badge>
@@ -71,7 +71,7 @@ function Layout({ type, result }: { type: TaskType; result: unknown }): ReactNod
       const mail = TaskResultSchemas.EMAIL.parse(result);
       const list = (items: readonly string[]) =>
         items.length === 0 ? (
-          <span className="text-neutral-400">none</span>
+          <span className="text-muted-foreground">none</span>
         ) : (
           <ul>
             {items.map((item, i) => (
@@ -82,7 +82,7 @@ function Layout({ type, result }: { type: TaskType; result: unknown }): ReactNod
       return (
         <dl className="flex flex-col gap-1">
           <Field label="Message id">
-            <span className="font-mono text-xs">{mail.messageId}</span>
+            <span className="font-mono text-xs break-all">{mail.messageId}</span>
           </Field>
           <Field label="Accepted">{list(mail.accepted)}</Field>
           <Field label="Rejected">{list(mail.rejected)}</Field>

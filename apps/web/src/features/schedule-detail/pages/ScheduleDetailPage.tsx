@@ -1,13 +1,16 @@
+import { SearchX } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "@/services/api-error";
 import { formatInstant } from "@/shared/lib/time";
 import { cn } from "@/shared/lib/utils";
 import { buttonVariants } from "@/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
 import { ErrorState } from "@/shared/ui/error-state";
 import { Pagination } from "@/shared/ui/pagination";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { DefinitionCard } from "../components/DefinitionCard";
+import { KeyFigures } from "../components/KeyFigures";
 import { LifecycleActions } from "../components/LifecycleActions";
 import { RunsTable } from "../components/RunsTable";
 import { ScheduleHeader } from "../components/ScheduleHeader";
@@ -36,15 +39,16 @@ export function ScheduleDetailPage() {
     if (schedule.isError && isNotFound(schedule.error)) {
       return (
         <Card>
-          <CardHeader>
-            <CardTitle>Schedule not found</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col items-start gap-3">
-            <p>There is no schedule with this id.</p>
-            <Link to="/schedules" className={buttonVariants({ variant: "outline" })}>
-              Back to schedules
-            </Link>
-          </CardContent>
+          <EmptyState
+            icon={SearchX}
+            title="Schedule not found"
+            description="There is no schedule with this id."
+            action={
+              <Link to="/schedules" className={buttonVariants({ variant: "outline" })}>
+                Back to schedules
+              </Link>
+            }
+          />
         </Card>
       );
     }
@@ -58,10 +62,23 @@ export function ScheduleDetailPage() {
       );
     }
     return (
-      <div className="flex flex-col gap-4" aria-busy="true">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-64 w-full" />
-        <Skeleton className="h-40 w-full" />
+      <div className="flex flex-col gap-6" aria-busy="true">
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-48" />
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-10" />
+            <Skeleton className="h-8 w-64" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-20 w-full" />
+          ))}
+        </div>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
       </div>
     );
   }
@@ -85,43 +102,57 @@ export function ScheduleDetailPage() {
       {actions.error !== null && <ErrorState error={actions.error} />}
       <div data-stale={stale ? "true" : "false"} className={cn("flex flex-col gap-6", stale && "opacity-60")}>
         {stale && (
-          <p className="text-xs text-neutral-600">
+          <p className="text-xs text-muted-foreground">
             Last updated {formatInstant(new Date(schedule.dataUpdatedAt).toISOString())}
           </p>
         )}
         <ScheduleHeader
           schedule={data}
           actions={<LifecycleActions status={data.status} pending={actions.pending} onAction={actions.run} />}
-        />
-        <p aria-live="polite" className="text-xs text-neutral-500">
-          {schedule.isPolling ? "Updating every few seconds" : "Up to date"}
-        </p>
-        <DefinitionCard schedule={data} />
-        <Card>
-          <CardHeader>
-            <CardTitle>Runs</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {runs.data === undefined ? (
-              runs.isError ? null : (
-                <Skeleton className="h-24 w-full" />
-              )
-            ) : (
-              <>
-                <RunsTable runs={runs.data.items} type={data.type} />
-                {runs.data.total > 0 && (
-                  <Pagination
-                    page={runsPage}
-                    pageSize={runs.data.pageSize}
-                    total={runs.data.total}
-                    noun={["run", "runs"]}
-                    onPage={(page) => setSearchParams(page === 1 ? {} : { runsPage: String(page) })}
-                  />
+          live={
+            <p aria-live="polite" className="flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className={cn(
+                  "size-1.5 rounded-full",
+                  schedule.isPolling ? "bg-success-fg motion-safe:animate-pulse" : "bg-border-strong",
                 )}
-              </>
-            )}
-          </CardContent>
-        </Card>
+              />
+              {schedule.isPolling ? "Updating every few seconds" : "Up to date"}
+            </p>
+          }
+        />
+        <KeyFigures schedule={data} runsTotal={runs.data?.total} />
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <Card className="min-w-0">
+            <CardHeader>
+              <CardTitle>Runs</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {runs.data === undefined ? (
+                runs.isError ? null : (
+                  <Skeleton className="h-24 w-full" />
+                )
+              ) : (
+                <>
+                  <RunsTable runs={runs.data.items} type={data.type} />
+                  {runs.data.total > 0 && (
+                    <Pagination
+                      page={runsPage}
+                      pageSize={runs.data.pageSize}
+                      total={runs.data.total}
+                      noun={["run", "runs"]}
+                      onPage={(page) => setSearchParams(page === 1 ? {} : { runsPage: String(page) })}
+                    />
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+          <div className="min-w-0 self-start xl:sticky xl:top-6">
+            <DefinitionCard schedule={data} />
+          </div>
+        </div>
       </div>
     </div>
   );

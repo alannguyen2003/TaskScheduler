@@ -11,7 +11,7 @@ import { AttemptsTable } from "./AttemptsTable";
 import { ResultViewer } from "./ResultViewer";
 
 const column = createColumnHelper<RunView>();
-const dash = <span className="text-neutral-400">—</span>;
+const dash = <span className="text-muted-foreground">—</span>;
 
 interface RunsTableMeta {
   readonly expanded: ReadonlySet<string>;
@@ -92,7 +92,7 @@ export function RunsTable({ runs, type }: RunsTableProps) {
     getRowId: (row) => row.id,
     meta: { expanded, toggle } satisfies RunsTableMeta,
   });
-  if (runs.length === 0) return <p className="text-sm text-neutral-500">No runs yet</p>;
+  if (runs.length === 0) return <p className="text-sm text-muted-foreground">No runs yet</p>;
 
   return (
     <Table aria-label="Runs">
@@ -118,11 +118,11 @@ export function RunsTable({ runs, type }: RunsTableProps) {
               ))}
             </TableRow>
             {expanded.has(row.original.id) && (
-              <TableRow className="bg-neutral-50 hover:bg-neutral-50">
+              <TableRow className="bg-surface-muted hover:bg-surface-muted">
                 <TableCell colSpan={columns.length} className="flex-col">
                   <div className="flex flex-col gap-4 py-2">
                     {row.original.attempts.length === 0 ? (
-                      <p className="text-sm text-neutral-500">No attempts yet</p>
+                      <p className="text-sm text-muted-foreground">No attempts yet</p>
                     ) : (
                       <AttemptsTable attempts={row.original.attempts} />
                     )}

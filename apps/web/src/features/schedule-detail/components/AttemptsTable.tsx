@@ -6,7 +6,7 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 
 const column = createColumnHelper<AttemptView>();
-const dash = <span className="text-neutral-400">—</span>;
+const dash = <span className="text-muted-foreground">—</span>;
 
 const columns = [
   column.accessor("attemptNo", { header: "#" }),
@@ -32,7 +32,7 @@ const columns = [
     header: "Correlation id",
     cell: ({ getValue }) => (
       <span className="flex items-center gap-1">
-        <span className="font-mono text-xs">{getValue()}</span>
+        <span className="font-mono text-xs break-all">{getValue()}</span>
         <CopyButton value={getValue()} label="correlation id" />
       </span>
     ),
