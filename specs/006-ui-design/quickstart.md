@@ -70,7 +70,7 @@ Run it on `docker compose up --build` (engine `bullmq`), and repeat steps a–c 
 |---|---|---|
 | a | **Shell** (US1): open each screen from the sidebar at 1,440 px | the current item is highlighted with `aria-current`; Schedules stays current on a detail page; the readiness indicator reads "API ready" in text; stop the api → "API unreachable" after Recheck |
 | b | **Mobile shell** at 390 px | the sidebar is hidden; the menu button opens the overlay; choosing an item, Escape and clicking outside each close it; focus returns to the menu button |
-| c | **List** (US2) | status buttons, chips and More filters behave per AS1–AS6. A URL with `?type=EMAIL&pageSize=50` shows both chips while More filters is open by itself. Hovering or focusing a time shows the exact time |
+| c | **List** (US2) | status buttons, chips and More filters behave per AS1–AS6. A URL with `?type=EMAIL&pageSize=50` shows both chips while More filters stays closed and reads "2 active" (AS3, FR-031). Hovering or focusing a time shows the exact time |
 | d | **Create** (US3, SC-003) | a first-time reader creates a recurring File import schedule in under 2 minutes. The summary follows each change. Submitting an empty Advanced error opens Advanced. At 390 px, the Create schedule button stays at the bottom while scrolling |
 | e | **Help** (SC-004) | ask someone who has not seen the app to read only the help for idempotency key, max attempts and timeout, then explain each in their own words |
 | f | **Detail** (US4) | header, key figures and two columns at ≥ 1,280 px, stacked below. Tooltips on Pause, Resume and Cancel; Cancel still asks. Stop the api → the data dims with "Last updated …" and Retry |

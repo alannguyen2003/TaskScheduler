@@ -81,7 +81,7 @@ against.
   - `pnpm exec vitest list --project web > specs/006-ui-design/baseline-tests.txt`;
   - run `pnpm test:unit` and confirm it is green;
   - commit the baseline file (`chore(web): capture 006 test baseline`). It is deleted in T076
-- [ ] T004 Capture the request baseline on `main` (quickstart §2):
+- [X] T004 Capture the request baseline on `main` (quickstart §2):
   - run `docker compose up -d postgres redis mailpit`, `pnpm db:migrate && pnpm db:seed` and `pnpm dev`;
   - perform the 7-step walkthrough with DevTools → Network preserved;
   - save the HAR **outside the repository** (for example the session scratchpad). Never commit it.
@@ -274,7 +274,7 @@ action everywhere but Create.
   The body is unchanged in this task
 - [X] T032 [P] [US1] In `apps/web/src/features/schedule-detail/components/ScheduleHeader.tsx`, add above the title row a `<nav aria-label="Breadcrumb">` with "All schedules" (to `/schedules`) › "{Type} schedule" (`aria-current="page"`, **not** a `span` holding a status text). Also add a `Link` "New schedule" (outline button) to the actions area, after `{actions}`. The `h1` text and the status badge are unchanged (I-10)
 - [X] T033 [P] [US1] In `apps/web/src/features/push-simulator/pages/PushSimulatorPage.tsx`, replace the title block with `PageHeader`: title "Push simulator", the existing description sentence, and action `Link` "New schedule". The body is unchanged in this task
-- [ ] T034 [US1] Story checkpoint: run `pnpm exec vitest run --project web`. T025 and every 005 test pass unchanged. Then run `pnpm dev`, and perform quickstart §3 a–b at 1,440 px and 390 px (overlay opens and closes, focus returns, no horizontal scroll)
+- [X] T034 [US1] Story checkpoint: run `pnpm exec vitest run --project web`. T025 and every 005 test pass unchanged. Then run `pnpm dev`, and perform quickstart §3 a–b at 1,440 px and 390 px (overlay opens and closes, focus returns, no horizontal scroll)
 
 **Checkpoint**: US1 delivers the new shell and look on every screen (MVP).
 
@@ -353,7 +353,7 @@ as in 005, and `SchedulesListPage.test.tsx` is unchanged and green.
   - **System-empty** (I-3): `EmptyState` (icon `CalendarPlus`, title "No schedules yet", description "Schedules run tasks for you, once or on a repeating rule."). As `children`, an `ol` with "Choose a task type", "Set the timing" and "Follow the runs", each with a one-line explanation. The action is the existing `Link` "Create a schedule".
   - **Filtered-empty**: `EmptyState` (icon `SearchX`, title "No schedules match these filters", description "Try removing a filter above.", action: the existing "Clear filters" `Button`).
   - **Unchanged**: all hooks, effects, `navigate`, `onChange` and `onClear` logic. T036 and `SchedulesListPage.test.tsx` must pass
-- [ ] T043 [US2] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/schedules-list`, then quickstart §3 c in the browser at 1,440 px and 390 px
+- [X] T043 [US2] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/schedules-list`, then quickstart §3 c in the browser at 1,440 px and 390 px
 
 **Checkpoint**: US1 + US2 work independently.
 
@@ -475,7 +475,7 @@ unchanged and green.
   - **Unchanged**: `onValid`, `startNewForm`, the leave guard, the dialog and the toast.
 
   T045 and `CreateSchedulePage.test.tsx` must pass
-- [ ] T055 [US3] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/create-schedule apps/web/src/shared/schedule-form apps/web/src/features/push-simulator` (the shared form must not break the simulator). Then quickstart §3 d at 1,440 px and 390 px (sticky Create schedule)
+- [X] T055 [US3] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/create-schedule apps/web/src/shared/schedule-form apps/web/src/features/push-simulator` (the shared form must not break the simulator). Then quickstart §3 d at 1,440 px and 390 px (sticky Create schedule)
 
 **Checkpoint**: US1–US3 (all P1 stories) work independently.
 
@@ -535,7 +535,7 @@ schedule. Pause, resume and cancel; page through runs. Behaviour is as in 005, a
     - then `KeyFigures` with `runs.data?.total`;
     - then a grid `xl:grid-cols-[minmax(0,1fr)_22rem] gap-6`: the Runs card on the left, and `DefinitionCard` on the right with `xl:sticky xl:top-6 self-start`.
   - **Unchanged**: all hooks, the stale and error logic, and the pagination `setSearchParams`. T057 and `ScheduleDetailPage.test.tsx` (including `header span` selectors and unique `getByText`) must pass
-- [ ] T064 [US4] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/schedule-detail`, then quickstart §3 f
+- [X] T064 [US4] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/schedule-detail`, then quickstart §3 f
 
 **Checkpoint**: US1–US4 work independently.
 
@@ -595,7 +595,7 @@ same key and after New key. The results and summary values match 005, and
   - **Unchanged**: `prefill`, `useScheduleForm`, `onValid`, `usePushSimulation`, `busy` and `setKey`.
 
   T066 and `PushSimulatorPage.test.tsx` must pass
-- [ ] T072 [US5] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/push-simulator`, then quickstart §3 g (Mailpit catches the demo email)
+- [X] T072 [US5] Story checkpoint: run `pnpm exec vitest run --project web apps/web/src/features/push-simulator`, then quickstart §3 g (Mailpit catches the demo email)
 
 **Checkpoint**: all five stories work independently.
 
@@ -606,7 +606,7 @@ same key and after New key. The results and summary values match 005, and
 - [X] T073 [P] Audit the colours and motion with these searches, and fix every hit outside `apps/web/src/index.css` and `apps/web/src/shared/ui/`:
   - raw palette classes in screen code: `rg -n "\b(text|bg|border|ring)-(neutral|red|amber|emerald|sky)-\d" apps/web/src/app apps/web/src/features apps/web/src/shared/schedule-form`;
   - motion: `rg -n "animate-(spin|pulse|ping)" apps/web/src` must show only `motion-safe:` uses
-- [ ] T074 [P] Check long values and narrow widths (spec edge cases, SC-005):
+- [X] T074 [P] Check long values and narrow widths (spec edge cases, SC-005):
   - in the browser at 360 px, look at a schedule with a 200-character source, file path and idempotency key, on the list, detail, create summary and push results;
   - fix any overflow with `break-words`, `break-all` or `truncate` + `title` in the component concerned;
   - no horizontal page scroll anywhere
@@ -619,9 +619,12 @@ same key and after New key. The results and summary values match 005, and
   - then delete `specs/006-ui-design/baseline-tests.txt`.
 
   Fix causes; never weaken tests, lint or architecture rules
-- [ ] T077 Run `docker compose up --build` and confirm all six services are healthy, then `SCHEDULER_ENGINE=db docker compose up --build`
-- [ ] T078 Run quickstart §2 (request parity) against the HAR from T004. The user-triggered calls, their order, the `Idempotency-Key` presence and the polling cadence are identical, with one `cron-preview` per typing pause. Record the result for the PR
+- [X] T077 Run `docker compose up --build` and confirm all six services are healthy, then `SCHEDULER_ENGINE=db docker compose up --build`
+- [X] T078 Run quickstart §2 (request parity) against the HAR from T004. Result: identical method, path, query, Idempotency-Key presence and order on all 7 steps; polling identical (one wake per due run, no 3 s polling since runs finish in time). Recorded as CDP request logs, not HAR, kept outside the repo. The user-triggered calls, their order, the `Idempotency-Key` presence and the polling cadence are identical, with one `cron-preview` per typing pause. Record the result for the PR
 - [ ] T079 Run the quickstart §3 manual walkthrough a–l on the compose stack (a–c on both engines), including the axe DevTools / Lighthouse scan (0 serious or critical issues per screen), keyboard-only use, reduced motion and a Vietnamese browser language. Record pass/fail, browser and date for the PR description
+  - **Result (2026-12-07, headless Chrome 158.0.8127.89 via the DevTools protocol, axe-core 4.14.1)**: a, b, c, f, g, h, i, j, k, l pass on bullmq (dev build) and a, b, c, f, g, j on db (compose build). Fixed on the way: toasts covered the header actions (moved bottom-right); muted text 4.34:1 on surface-muted (token darkened); no h1 on detail not-found.
+  - **Still open, needs a person**: d's "first-time reader creates a recurring File import in under 2 minutes", e (help comprehension with someone new), and the greyscale look of j.
+  - **Open spec conflict**: g "change Subject, send 2 → Not passed" (quickstart) vs `passed = guaranteeHeld` (data-model §3.5); the build shows Passed, matching the 005 verdict "Idempotency held: no schedule created".
 - [ ] T080 Set `specs/006-ui-design/spec.md` **Status** to `Implemented`
 
 ---
