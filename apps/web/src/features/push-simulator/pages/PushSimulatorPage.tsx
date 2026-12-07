@@ -1,12 +1,14 @@
 import { useCallback, useState } from "react";
+import { Link } from "react-router";
 import { AdvancedFields } from "@/shared/schedule-form/components/AdvancedFields";
 import { TaskTypeFields } from "@/shared/schedule-form/components/TaskTypeFields";
 import { TimingFields } from "@/shared/schedule-form/components/TimingFields";
 import { emptyFormValues, type ScheduleFormValues } from "@/shared/schedule-form/form-values";
 import { toPushRequest } from "@/shared/schedule-form/to-request";
 import { ScheduleFormProvider, useScheduleForm } from "@/shared/schedule-form/use-schedule-form";
-import { Button } from "@/shared/ui/button";
+import { Button, buttonVariants } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
+import { PageHeader } from "@/shared/ui/page-header";
 import { ResultsTable } from "../components/ResultsTable";
 import { SimulationSummary } from "../components/SimulationSummary";
 import { SimulatorControls } from "../components/SimulatorControls";
@@ -49,13 +51,15 @@ export function PushSimulatorPage() {
 
   return (
     <div className="mx-auto grid max-w-4xl gap-4">
-      <div className="grid gap-1">
-        <h1 className="text-xl font-semibold">Push simulator</h1>
-        <p className="text-sm text-neutral-600">
-          Sends the same push several times with one idempotency key. The system must create one schedule and
-          answer every repeat with that same schedule.
-        </p>
-      </div>
+      <PageHeader
+        title="Push simulator"
+        description="Sends the same push several times with one idempotency key. The system must create one schedule and answer every repeat with that same schedule."
+        actions={
+          <Link to="/schedules/new" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            New schedule
+          </Link>
+        }
+      />
       <ScheduleFormProvider form={form} signals={signals}>
         <form
           noValidate

@@ -12,6 +12,7 @@ import { ScheduleFormProvider, useScheduleForm } from "@/shared/schedule-form/us
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { ErrorState } from "@/shared/ui/error-state";
+import { PageHeader } from "@/shared/ui/page-header";
 import { toast } from "@/shared/ui/sonner";
 import { LeaveFormDialog } from "../components/LeaveFormDialog";
 import { useCreateSchedule } from "../hooks/use-create-schedule";
@@ -66,7 +67,11 @@ export function CreateSchedulePage() {
 
   return (
     <div className="mx-auto grid max-w-3xl gap-4">
-      <h1 className="text-xl font-semibold">Create schedule</h1>
+      <PageHeader
+        breadcrumb={[{ to: "/schedules", label: "All schedules" }, { label: "New schedule" }]}
+        title="Create schedule"
+        description="Choose what to run and when; the summary shows what will be created."
+      />
       <ScheduleFormProvider form={form} signals={signals}>
         <form
           noValidate

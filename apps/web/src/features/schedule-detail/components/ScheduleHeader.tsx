@@ -1,7 +1,10 @@
 import type { ScheduleSummary } from "@sta/contracts";
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { taskTypeLabel } from "@/shared/lib/labels";
+import { buttonVariants } from "@/shared/ui/button";
 import { CopyButton } from "@/shared/ui/copy-button";
+import { Breadcrumb } from "@/shared/ui/page-header";
 import { StatusBadge } from "@/shared/ui/status-badge";
 
 export interface ScheduleHeaderProps {
@@ -9,21 +12,33 @@ export interface ScheduleHeaderProps {
   readonly actions?: ReactNode;
 }
 
-/** Id (copyable), type and status badge, with the lifecycle actions beside them. */
+/**
+ * Breadcrumb, id (copyable), type and status badge, with the lifecycle actions beside them. The
+ * status badge is the only status text inside this `<header>` (I-10).
+ */
 export function ScheduleHeader({ schedule, actions }: ScheduleHeaderProps) {
+  const title = `${taskTypeLabel(schedule.type)} schedule`;
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-semibold">{taskTypeLabel(schedule.type)} schedule</h1>
-          <StatusBadge kind="schedule" status={schedule.status} />
+    <header className="flex flex-col gap-3">
+      <Breadcrumb items={[{ to: "/schedules", label: "All schedules" }, { label: title }]} />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl leading-8 font-semibold">{title}</h1>
+            <StatusBadge kind="schedule" status={schedule.status} />
+          </div>
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="font-mono break-all">{schedule.id}</span>
+            <CopyButton value={schedule.id} label="schedule id" />
+          </div>
         </div>
-        <div className="flex items-center gap-1 text-xs text-neutral-500">
-          <span className="font-mono">{schedule.id}</span>
-          <CopyButton value={schedule.id} label="schedule id" />
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          <Link to="/schedules/new" className={buttonVariants({ variant: "outline" })}>
+            New schedule
+          </Link>
         </div>
       </div>
-      {actions}
     </header>
   );
 }

@@ -5,6 +5,7 @@ import { formatInstant } from "@/shared/lib/time";
 import { cn } from "@/shared/lib/utils";
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { ErrorState } from "@/shared/ui/error-state";
+import { PageHeader } from "@/shared/ui/page-header";
 import { FiltersBar } from "../components/FiltersBar";
 import { lastPageOf, Pagination } from "@/shared/ui/pagination";
 import { SchedulesTable } from "../components/SchedulesTable";
@@ -60,21 +61,27 @@ export function SchedulesListPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Schedules</h1>
-        <div className="flex items-center gap-3">
-          <p aria-live="polite" className="text-xs text-neutral-500">
-            {data === undefined ? "" : isPolling ? "Updating every few seconds" : "Up to date"}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-            <RefreshCwIcon className={cn("size-3.5", isFetching && "animate-spin")} aria-hidden />
-            Refresh
-          </Button>
-          <Link to="/schedules/new" className={buttonVariants({ size: "sm" })}>
-            New schedule
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Schedules"
+        description="Every scheduled task, its timing and how its runs went."
+        actions={
+          <>
+            <p aria-live="polite" className="text-xs text-muted-foreground">
+              {data === undefined ? "" : isPolling ? "Updating every few seconds" : "Up to date"}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+              <RefreshCwIcon
+                className={cn("size-3.5", isFetching && "motion-safe:animate-spin")}
+                aria-hidden
+              />
+              Refresh
+            </Button>
+            <Link to="/schedules/new" className={buttonVariants({ size: "sm" })}>
+              New schedule
+            </Link>
+          </>
+        }
+      />
 
       <FiltersBar params={params} onChange={onChange} onClear={onClear} />
 
