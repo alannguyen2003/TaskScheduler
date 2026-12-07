@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { useFormContext } from "react-hook-form";
+import { FIELD_HELP } from "@/shared/lib/presentation";
 import { Field } from "@/shared/schedule-form/components/field";
 import type { ScheduleFormValues } from "@/shared/schedule-form/form-values";
 import { Button } from "@/shared/ui/button";
@@ -22,9 +23,25 @@ export function SimulatorControls(props: SimulatorControlsProps) {
   const { register } = useFormContext<ScheduleFormValues>();
   const id = useId();
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <Field name="idempotencyKey" label="Idempotency key" hint="Repeats with this key name one schedule">
+    <section aria-labelledby={`${id}-step`} className="grid gap-4">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+        >
+          1
+        </span>
+        <h2 id={`${id}-step`} className="text-base leading-7 font-semibold">
+          Request
+        </h2>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <Field
+          name="idempotencyKey"
+          label="Idempotency key"
+          hint="Repeats with this key name one schedule · e.g. order-42"
+          help={FIELD_HELP.idempotencyKey}
+        >
           {(control) => (
             <Input
               {...control}
@@ -45,7 +62,12 @@ export function SimulatorControls(props: SimulatorControlsProps) {
           New key
         </Button>
       </div>
-      <Field name="source" label="Source" hint="The name of the pushing system">
+      <Field
+        name="source"
+        label="Source"
+        hint="The name of the pushing system · e.g. erp"
+        help={FIELD_HELP.source}
+      >
         {(control) => <Input {...control} {...register("source")} readOnly={props.busy} autoComplete="off" />}
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -62,12 +84,12 @@ export function SimulatorControls(props: SimulatorControlsProps) {
             aria-describedby={`${id}-count-hint`}
             className="w-28"
           />
-          <p id={`${id}-count-hint`} className="text-xs text-neutral-500">
+          <p id={`${id}-count-hint`} className="text-xs text-muted-foreground">
             {MIN_COUNT}–{MAX_COUNT} requests
           </p>
         </div>
         <fieldset className="grid gap-2" disabled={props.busy}>
-          <legend className="mb-1 text-sm font-medium text-neutral-800">Mode</legend>
+          <legend className="mb-1 text-sm font-medium text-foreground">Mode</legend>
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">
               <input
@@ -90,6 +112,6 @@ export function SimulatorControls(props: SimulatorControlsProps) {
           </div>
         </fieldset>
       </div>
-    </div>
+    </section>
   );
 }

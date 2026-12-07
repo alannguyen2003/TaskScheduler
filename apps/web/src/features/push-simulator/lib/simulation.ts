@@ -79,3 +79,30 @@ export function clampCount(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_COUNT;
   return Math.min(MAX_COUNT, Math.max(MIN_COUNT, Math.trunc(value)));
 }
+
+/** The push results as figures (006 data-model §3.5). Reads `summarize`'s output only. */
+export interface ResultFigures {
+  readonly sent: number;
+  readonly created: number;
+  readonly replayed: number;
+  /** Conflicts and other errors together. */
+  readonly errors: number;
+  /** For the "incl. k conflicts" caption. */
+  readonly conflicts: number;
+  /** What a correct server answers for this batch. */
+  readonly expected: string;
+  /** Whether the idempotency guarantee held. */
+  readonly passed: boolean;
+}
+
+export function resultFigures(summary: SimulationSummary): ResultFigures {
+  return {
+    sent: summary.sent,
+    created: summary.created,
+    replayed: summary.replayed,
+    errors: summary.conflict + summary.error,
+    conflicts: summary.conflict,
+    expected: `Expected: 1 created, ${Math.max(0, summary.sent - 1)} replayed`,
+    passed: summary.guaranteeHeld,
+  };
+}
