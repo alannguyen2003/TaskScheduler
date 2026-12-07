@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-06
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: User description: "Build the web dashboard: schedules list with filters, schedule detail with runs and attempts and lifecycle actions, a create form that adapts to task type and timing (one-off or cron with preview), and a push simulator demonstrating idempotency. Use docs/requirements.md as background; it is reference material, not a spec. List any assumption you take from it explicitly."
 
